@@ -1,4 +1,4 @@
-/* The window: one bar for the traffic lights, then the document. */
+/* The window: one bar for the traffic lights and the tabs, then the document. */
 html,
 body {
   height: 100%;
@@ -7,26 +7,158 @@ body {
   overflow: hidden;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+}
+
 #bar {
+  flex: none;
   height: 40px;
   box-sizing: border-box;
+  /* Room for the traffic lights. */
+  padding-left: 82px;
+  background: var(--eg-surface);
+  border-bottom: 1px solid var(--eg-rule);
+  display: flex;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:root[data-fullscreen] #bar {
+  padding-left: 8px;
+}
+
+#tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 220px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 12px;
+  font-family: var(--eg-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--eg-text-2);
+  cursor: default;
+}
+
+.tab:hover {
+  color: var(--eg-text);
+  background: var(--eg-surface-2);
+}
+
+.tab[aria-current="page"] {
+  color: var(--eg-text);
+  box-shadow: inset 0 -2px 0 var(--eg-accent);
+}
+
+.tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* One 18 px spot at the end of a tab: a dot while there are unsaved changes, a cross to close on hover. */
+.tab-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--eg-muted);
+  font: 400 15px / 18px var(--eg-font-ui);
+  cursor: default;
+}
+
+.tab-close::before {
+  content: "\00d7";
+  visibility: hidden;
+}
+
+.tab:hover .tab-close::before,
+.tab[aria-current="page"] .tab-close::before {
+  visibility: visible;
+}
+
+.tab[data-dirty] .tab-close::before {
+  content: "\25cf";
+  font-size: 10px;
+  visibility: visible;
+  color: var(--eg-text-2);
+}
+
+.tab[data-dirty] .tab-close:hover::before {
+  content: "\00d7";
+  font-size: 15px;
+}
+
+.tab-close:hover {
+  background: var(--eg-rule);
+  color: var(--eg-text);
+}
+
+.tab-close:focus-visible,
+#notice button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--eg-bg), 0 0 0 4px var(--eg-accent);
+}
+
+/* A thin bar under the tabs for the one thing that needs saying: a file changed on disk, or could not be read. */
+#notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 16px;
+  font-family: var(--eg-font-ui);
+  font-size: 13px;
+  color: var(--eg-text-2);
   background: var(--eg-surface);
   border-bottom: 1px solid var(--eg-rule);
 }
 
-#notice {
-  font-family: var(--eg-font-ui);
-  font-size: 13px;
-  color: var(--eg-text-2);
-  text-align: center;
+#notice[hidden] {
+  display: none;
 }
 
-#notice:not(:empty) {
-  padding: 12px 24px 0;
+#notice button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--eg-rule);
+  border-radius: var(--eg-radius-control);
+  background: var(--eg-surface);
+  color: var(--eg-text);
+  font: 600 12.5px var(--eg-font-ui);
 }
 
+#notice button:hover {
+  background: var(--eg-surface-2);
+}
+
+#reading,
 #editor {
-  height: calc(100% - 40px);
+  flex: 1;
+  min-height: 0;
 }
 
 #editor[hidden] {
@@ -37,17 +169,15 @@ body {
   height: 100%;
 }
 
+/* The Raw view: the file as plain source. */
 #editor .cm-scroller {
   overflow: auto;
-  font-family: var(--eg-font-prose);
-  line-height: var(--folio-leading-prose);
+  font-family: var(--eg-font-mono);
+  font-size: 13.5px;
+  line-height: 1.55;
 }
 
 #editor .cm-content {
-  box-sizing: content-box;
-  max-width: var(--folio-measure);
-  margin: 0 auto;
-  padding: 32px 24px 120px;
-  font-size: var(--folio-text-body);
+  padding: 16px 16px 120px 12px;
   color: var(--eg-text);
 }

@@ -100,7 +100,7 @@ pub fn bench_report(window: WebviewWindow, bench: State<'_, Option<Bench>>, repo
         eprintln!("alva: could not write the benchmark log: {err}");
     }
     if bench.close_after() {
-        let _ = window.close();
+        let _ = window.destroy();
     }
 }
 

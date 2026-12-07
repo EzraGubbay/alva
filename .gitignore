@@ -5,3 +5,4 @@ bench/fixtures
 bench/results
 .DS_Store
 src-tauri/gen/schemas
+public/mathjax

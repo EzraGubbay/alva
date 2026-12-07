@@ -1,17 +1,27 @@
-//! Alva's native side: it receives files from the system, reads them, and hands them to the document window.
+//! Alva's native side: it receives files from the system, reads and writes them, and looks after the windows, the
+//! menu bar and the settings.
 
 mod bench;
+mod files;
+mod menu;
 mod open;
+mod settings;
 mod window;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use serde_json::json;
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 use bench::Bench;
-use open::{Inbox, OpenPayload, Route};
+use files::Document;
+use open::{Boot, Inbox, OpenPayload, Route};
+use settings::{Settings, ThemeSetting};
 
 /// Wall-clock milliseconds since the Unix epoch.
 pub fn now_ms() -> f64 {
@@ -21,17 +31,47 @@ pub fn now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
-#[derive(Default)]
+/// A lock that is still usable after a panic elsewhere: a panic here would abort the app.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 struct Shell {
-    inbox: Mutex<Inbox>,
+    config_dir: PathBuf,
+    settings: Mutex<Settings>,
+    /// One per window, by label.
+    inboxes: Mutex<HashMap<String, Inbox>>,
+    /// Window labels, most recently focused last.
+    focus: Mutex<Vec<String>>,
+    next_window: AtomicU32,
     /// Set once the launch events have been handled, so a launch without a file gets its empty window exactly once.
     launched: AtomicBool,
+    quitting: AtomicBool,
+    /// The files each window has open, watched for changes made by other programs.
+    watched: Mutex<HashMap<String, Vec<String>>>,
+    /// The version of each watched file that its windows already know about.
+    seen: Mutex<HashMap<String, (f64, u64)>>,
 }
 
 impl Shell {
-    fn inbox(&self) -> MutexGuard<'_, Inbox> {
-        // A poisoned lock still guards a usable inbox, and a panic here would abort the app.
-        self.inbox.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn new(config_dir: PathBuf) -> Self {
+        Self {
+            settings: Mutex::new(Settings::load(&config_dir)),
+            config_dir,
+            inboxes: Mutex::default(),
+            focus: Mutex::default(),
+            next_window: AtomicU32::new(1),
+            launched: AtomicBool::new(false),
+            quitting: AtomicBool::new(false),
+            watched: Mutex::default(),
+            seen: Mutex::default(),
+        }
+    }
+
+    fn note_version(&self, path: &str) {
+        if let Some(stamp) = files::stamp(Path::new(path)) {
+            lock(&self.seen).insert(path.to_owned(), stamp);
+        }
     }
 }
 
@@ -39,57 +79,370 @@ fn bench(app: &AppHandle) -> Option<&Bench> {
     app.state::<Option<Bench>>().inner().as_ref()
 }
 
-/// Gets a payload on screen: in a new window, or in the existing one.
+/// The window that should receive what the user does next: the one focused most recently.
+fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
+    let shell = app.state::<Shell>();
+    let focus = lock(&shell.focus);
+    focus.iter().rev().find_map(|label| app.get_webview_window(label))
+}
+
+fn new_window(app: &AppHandle, payload: OpenPayload) {
+    let shell = app.state::<Shell>();
+    let label = format!("w{}", shell.next_window.fetch_add(1, Ordering::Relaxed));
+    let boot = Boot {
+        open: payload,
+        settings: lock(&shell.settings).clone(),
+        macros: settings::load_macros(&shell.config_dir),
+        macros_path: settings::macros_path(&shell.config_dir).to_string_lossy().into_owned(),
+    };
+    lock(&shell.inboxes).insert(label.clone(), Inbox::default());
+    lock(&shell.focus).push(label.clone());
+    if let Err(err) = window::create(app, &label, &boot) {
+        eprintln!("alva: could not create the window: {err}");
+    }
+    if let Some(bench) = bench(app) {
+        bench.mark("tWindowBuilt");
+    }
+}
+
+/// Gets a payload on screen: as tabs in the front window, or in a new window when there is none.
 fn deliver(app: &AppHandle, mut payload: OpenPayload) {
     let shell = app.state::<Shell>();
     let bench = bench(app);
     payload.bench = bench.map(Bench::info);
-    let existing = app.get_webview_window(window::LABEL);
-    let mut inbox = shell.inbox();
-    match open::route(existing.is_some(), inbox.page_ready()) {
-        Route::NewWindow => {
-            inbox.reset();
-            drop(inbox);
-            if let Err(err) = window::create(app, &payload) {
-                eprintln!("alva: could not create the window: {err}");
+    for file in &payload.files {
+        shell.note_version(&file.path);
+    }
+    let front = front_window(app);
+    let mut inboxes = lock(&shell.inboxes);
+    let ready = front.as_ref().and_then(|window| inboxes.get(window.label())).is_some_and(Inbox::page_ready);
+    match (open::route(front.is_some(), ready), front) {
+        (Route::Queue, Some(window)) => {
+            inboxes.entry(window.label().to_owned()).or_default().push(payload);
+        }
+        (Route::Emit, Some(window)) => {
+            drop(inboxes);
+            if let Err(err) = window.emit_to(window.label(), "open-files", &payload) {
+                eprintln!("alva: could not send the file to the window: {err}");
             }
             if let Some(bench) = bench {
-                bench.mark("tWindowBuilt");
+                bench.mark("tEmitted");
+            }
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        _ => {
+            drop(inboxes);
+            new_window(app, payload);
+        }
+    }
+}
+
+/// Opens files the user picked, and remembers them under Open Recent.
+fn open_paths(app: &AppHandle, paths: &[PathBuf]) {
+    let payload = open::load(paths);
+    if let Some(bench) = bench(app) {
+        bench.mark("tRead");
+    }
+    let opened: Vec<String> = payload.files.iter().map(|file| file.path.clone()).collect();
+    deliver(app, payload);
+    remember(app, &opened);
+}
+
+fn remember(app: &AppHandle, paths: &[String]) {
+    let shell = app.state::<Shell>();
+    let macros = settings::macros_path(&shell.config_dir);
+    let mut settings = lock(&shell.settings);
+    let before = settings.recent.clone();
+    for path in paths.iter().filter(|path| Path::new(path) != macros) {
+        settings.remember(path);
+    }
+    if settings.recent != before {
+        let _ = settings.save(&shell.config_dir);
+        refresh_menu(app, &settings);
+    }
+}
+
+fn refresh_menu(app: &AppHandle, settings: &Settings) {
+    if let Ok(menu) = menu::build(app, settings) {
+        let _ = app.set_menu(menu);
+    }
+}
+
+fn set_theme(app: &AppHandle, theme: ThemeSetting) {
+    let shell = app.state::<Shell>();
+    let mut settings = lock(&shell.settings);
+    settings.theme = theme;
+    let _ = settings.save(&shell.config_dir);
+    refresh_menu(app, &settings);
+    drop(settings);
+    for window in app.webview_windows().values() {
+        window::paint(window, theme);
+    }
+    let _ = app.emit("theme", theme);
+}
+
+/// Asks every window to close. Each one checks for unsaved changes first; the app quits when the last has gone.
+fn request_quit(app: &AppHandle) {
+    let windows = app.webview_windows();
+    if windows.is_empty() {
+        return app.exit(0);
+    }
+    let shell = app.state::<Shell>();
+    shell.quitting.store(true, Ordering::Relaxed);
+    for window in windows.values() {
+        ask_to_close(app, window, true);
+    }
+}
+
+/// A window whose page is running decides for itself when it may close. One that never loaded just closes.
+fn ask_to_close(app: &AppHandle, window: &WebviewWindow, quit: bool) {
+    let shell = app.state::<Shell>();
+    let ready = lock(&shell.inboxes).get(window.label()).is_some_and(Inbox::page_ready);
+    if !ready || window.emit_to(window.label(), "close-requested", json!({ "quit": quit })).is_err() {
+        let _ = window.destroy();
+    }
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    let shell = app.state::<Shell>();
+    match id {
+        "theme-light" => set_theme(app, ThemeSetting::Light),
+        "theme-dark" => set_theme(app, ThemeSetting::Dark),
+        "theme-system" => set_theme(app, ThemeSetting::System),
+        "quit" => request_quit(app),
+        "new-window" => new_window(app, OpenPayload::default()),
+        "open" => {
+            let handle = app.clone();
+            let mut dialog = app.dialog().file().add_filter("Markdown", &["md", "markdown"]);
+            if let Some(window) = front_window(app) {
+                dialog = dialog.set_parent(&window);
+            }
+            dialog.pick_files(move |picked| {
+                let paths: Vec<PathBuf> =
+                    picked.unwrap_or_default().into_iter().filter_map(|path| path.into_path().ok()).collect();
+                if !paths.is_empty() {
+                    open_paths(&handle, &paths);
+                }
+            });
+        }
+        "macros" => {
+            // Make sure the file exists, then open it like any other.
+            settings::load_macros(&shell.config_dir);
+            deliver(app, open::load(&[settings::macros_path(&shell.config_dir)]));
+        }
+        "recent-clear" => {
+            let mut settings = lock(&shell.settings);
+            settings.recent.clear();
+            let _ = settings.save(&shell.config_dir);
+            refresh_menu(app, &settings);
+        }
+        "minimize" => {
+            if let Some(window) = front_window(app) {
+                let _ = window.minimize();
             }
         }
-        Route::Queue => inbox.push(payload),
-        Route::Emit => {
-            drop(inbox);
-            if let Some(window) = existing {
-                if let Err(err) = window.emit("open-file", &payload) {
-                    eprintln!("alva: could not send the file to the window: {err}");
+        "close-window" => {
+            if let Some(window) = front_window(app) {
+                ask_to_close(app, &window, false);
+            }
+        }
+        _ => {
+            if let Some(index) = id.strip_prefix("recent:").and_then(|index| index.parse::<usize>().ok()) {
+                let path = lock(&shell.settings).recent.get(index).cloned();
+                if let Some(path) = path {
+                    open_paths(app, &[PathBuf::from(path)]);
                 }
-                if let Some(bench) = bench {
-                    bench.mark("tEmitted");
+                return;
+            }
+            // Everything else is the page's to act on.
+            match front_window(app) {
+                Some(window) => {
+                    let _ = window.emit_to(window.label(), "menu", json!({ "id": id }));
                 }
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+                None if id == "new-tab" => new_window(app, OpenPayload::default()),
+                None => {}
             }
         }
     }
 }
 
-fn has_window(app: &AppHandle) -> bool {
-    app.get_webview_window(window::LABEL).is_some()
+/// Tells windows when a file they have open was changed by another program.
+fn watch_files(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(700));
+        let shell = app.state::<Shell>();
+        let mut paths: Vec<String> = lock(&shell.watched).values().flatten().cloned().collect();
+        paths.sort();
+        paths.dedup();
+        for path in paths {
+            let now = files::stamp(Path::new(&path));
+            let mut seen = lock(&shell.seen);
+            let changed = match (seen.get(&path), now) {
+                (Some(known), Some(now)) => *known != now,
+                (None, Some(_)) => false,
+                (_, None) => false,
+            };
+            if let Some(now) = now {
+                seen.insert(path.clone(), now);
+            }
+            drop(seen);
+            if changed {
+                let _ = app.emit("file-changed", json!({ "path": path }));
+            }
+        }
+    });
 }
 
-/// The page calls this once it listens for `open-file`; it gets whatever arrived while it was loading.
+/// The page calls this once it listens for `open-files`; it gets whatever arrived while it was loading.
 #[tauri::command]
-fn frontend_ready(shell: State<'_, Shell>) -> Vec<OpenPayload> {
-    shell.inbox().mark_ready()
+fn frontend_ready(window: WebviewWindow, shell: State<'_, Shell>) -> Vec<OpenPayload> {
+    lock(&shell.inboxes).entry(window.label().to_owned()).or_default().mark_ready()
+}
+
+#[tauri::command]
+fn read_document(shell: State<'_, Shell>, path: String) -> Result<Document, String> {
+    let document = files::read(Path::new(&path)).map_err(|err| format!("Could not read {path}: {err}"))?;
+    shell.note_version(&document.path);
+    Ok(document)
+}
+
+/// Saves a document and returns it as it now is on disk (its path may be new, after Save As).
+#[tauri::command]
+fn save_document(app: AppHandle, shell: State<'_, Shell>, path: String, text: String, bom: bool) -> Result<Document, String> {
+    let target = PathBuf::from(&path);
+    files::write(&target, &text, bom).map_err(|err| format!("Could not save {path}: {err}"))?;
+    let saved = files::read(&target).map_err(|err| format!("Could not read {path} back: {err}"))?;
+    shell.note_version(&saved.path);
+    if Path::new(&saved.path) == fs_canonical(&settings::macros_path(&shell.config_dir)) {
+        let _ = app.emit("macros", &saved.text);
+    } else {
+        remember(&app, std::slice::from_ref(&saved.path));
+    }
+    Ok(saved)
+}
+
+fn fs_canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+#[tauri::command]
+async fn pick_save_path(app: AppHandle, window: WebviewWindow, suggested: Option<String>) -> Option<String> {
+    let mut dialog = app.dialog().file().add_filter("Markdown", &["md", "markdown"]).set_parent(&window);
+    match suggested.as_deref().map(Path::new) {
+        Some(path) if path.is_absolute() => {
+            if let Some(dir) = path.parent() {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(name) = path.file_name() {
+                dialog = dialog.set_file_name(name.to_string_lossy());
+            }
+        }
+        Some(name) => dialog = dialog.set_file_name(name.to_string_lossy()),
+        None => dialog = dialog.set_file_name("Untitled.md"),
+    }
+    let path = dialog.blocking_save_file()?.into_path().ok()?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+/// Asks what to do with unsaved changes: `save`, `discard` or `cancel`.
+#[tauri::command]
+async fn confirm_close(app: AppHandle, window: WebviewWindow, name: String) -> &'static str {
+    const SAVE: &str = "Save";
+    const DISCARD: &str = "Don't Save";
+    let answer = app
+        .dialog()
+        .message("Your changes will be lost if you don't save them.")
+        .title(format!("Do you want to save the changes you made to {name}?"))
+        .buttons(MessageDialogButtons::YesNoCancelCustom(SAVE.into(), DISCARD.into(), "Cancel".into()))
+        .parent(&window)
+        .blocking_show_with_result();
+    match answer {
+        MessageDialogResult::Yes | MessageDialogResult::Ok => "save",
+        MessageDialogResult::No => "discard",
+        MessageDialogResult::Custom(label) if label == SAVE => "save",
+        MessageDialogResult::Custom(label) if label == DISCARD => "discard",
+        _ => "cancel",
+    }
+}
+
+/// The page has dealt with its unsaved changes and the window may go.
+#[tauri::command]
+fn close_window(window: WebviewWindow) {
+    let _ = window.destroy();
+}
+
+/// The user cancelled a quit at one of the unsaved-changes questions.
+#[tauri::command]
+fn cancel_quit(shell: State<'_, Shell>) {
+    shell.quitting.store(false, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn set_watched(window: WebviewWindow, shell: State<'_, Shell>, paths: Vec<String>) {
+    for path in &paths {
+        if !lock(&shell.seen).contains_key(path) {
+            shell.note_version(path);
+        }
+    }
+    lock(&shell.watched).insert(window.label().to_owned(), paths);
+}
+
+#[tauri::command]
+fn resolve_link(document: String, href: String) -> Option<String> {
+    files::resolve_link(Path::new(&document), &href).map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn resolve_wiki(document: String, name: String) -> Option<String> {
+    files::resolve_wiki(Path::new(&document), &name).map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn read_image(document: String, src: String) -> Result<String, String> {
+    files::read_image(Path::new(&document), &src)
+}
+
+#[tauri::command]
+fn set_text_scale(shell: State<'_, Shell>, scale: f64) -> f64 {
+    let mut settings = lock(&shell.settings);
+    settings.text_scale = settings::clamp_scale(scale);
+    let _ = settings.save(&shell.config_dir);
+    settings.text_scale
+}
+
+fn window_gone(app: &AppHandle, label: &str) {
+    let shell = app.state::<Shell>();
+    lock(&shell.inboxes).remove(label);
+    lock(&shell.focus).retain(|known| known != label);
+    lock(&shell.watched).remove(label);
+    let others = app.webview_windows().keys().any(|known| known != label);
+    if shell.quitting.load(Ordering::Relaxed) && !others {
+        app.exit(0);
+    }
 }
 
 pub fn run(t_main: f64) {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Shell::default())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Bench::from_env(t_main))
-        .invoke_handler(tauri::generate_handler![frontend_ready, bench::bench_report])
+        .invoke_handler(tauri::generate_handler![
+            frontend_ready,
+            read_document,
+            save_document,
+            pick_save_path,
+            confirm_close,
+            close_window,
+            cancel_quit,
+            set_watched,
+            resolve_link,
+            resolve_wiki,
+            read_image,
+            set_text_scale,
+            bench::bench_report
+        ])
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -98,45 +451,76 @@ pub fn run(t_main: f64) {
             std::process::exit(1);
         }
     };
+    let config_dir = app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("alva"));
+    app.manage(Shell::new(config_dir));
     if let Some(bench) = bench(app.handle()) {
         bench.mark("tBuilt");
     }
+    watch_files(app.handle().clone());
 
     app.run(|app, event| match event {
+        RunEvent::Ready => {
+            let shell = app.state::<Shell>();
+            refresh_menu(app, &lock(&shell.settings));
+        }
         // A double-clicked file arrives as an open-document event, not as a command-line argument.
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             if let Some(bench) = bench(app) {
                 bench.mark_open();
             }
-            // One document per window for now, so the last file of a multi-file open wins.
-            match open::markdown_paths(&urls).last() {
-                Some(path) => {
-                    let payload = open::load(path);
-                    if let Some(bench) = bench(app) {
-                        bench.mark("tRead");
-                    }
-                    deliver(app, payload);
-                }
-                None if !has_window(app) => deliver(app, OpenPayload::empty()),
-                None => {}
+            let paths = open::markdown_paths(&urls);
+            if !paths.is_empty() {
+                open_paths(app, &paths);
+            } else if front_window(app).is_none() {
+                deliver(app, OpenPayload::default());
             }
         }
         // The first idle moment comes after any open-document event that was part of the launch. If none created a
         // window, the app was started on its own and gets an empty one.
         RunEvent::MainEventsCleared => {
             let shell = app.state::<Shell>();
-            if !shell.launched.swap(true, Ordering::Relaxed) && !has_window(app) {
-                deliver(app, OpenPayload::empty());
+            if !shell.launched.swap(true, Ordering::Relaxed) && app.webview_windows().is_empty() {
+                deliver(app, OpenPayload::default());
             }
         }
-        // Clicking the Dock icon while no window is open.
+        // Clicking the Dock icon: a new window when there is none, otherwise bring the front one back.
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { has_visible_windows: false, .. } => {
-            if !has_window(app) {
-                deliver(app, OpenPayload::empty());
+        RunEvent::Reopen { .. } => match front_window(app) {
+            Some(window) => {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
             }
-        }
+            None => deliver(app, OpenPayload::default()),
+        },
+        RunEvent::WindowEvent { label, event, .. } => match event {
+            WindowEvent::Focused(true) => {
+                let shell = app.state::<Shell>();
+                let mut focus = lock(&shell.focus);
+                focus.retain(|known| *known != label);
+                focus.push(label);
+            }
+            WindowEvent::CloseRequested { api, .. } => {
+                if let Some(window) = app.get_webview_window(&label) {
+                    api.prevent_close();
+                    ask_to_close(app, &window, false);
+                }
+            }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                let dropped: Vec<PathBuf> = paths.into_iter().filter(|path| files::is_markdown(path)).collect();
+                if !dropped.is_empty() {
+                    let shell = app.state::<Shell>();
+                    let mut focus = lock(&shell.focus);
+                    focus.retain(|known| *known != label);
+                    focus.push(label);
+                    drop(focus);
+                    open_paths(app, &dropped);
+                }
+            }
+            WindowEvent::Destroyed => window_gone(app, &label),
+            _ => {}
+        },
         // Closing the last window leaves the app running, so the next open is a warm one. Quit still quits.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         _ => {}

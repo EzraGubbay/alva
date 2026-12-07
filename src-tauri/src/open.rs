@@ -1,18 +1,12 @@
 //! Turning "the system asked us to open these" into something the page can show.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::Url;
 
-/// A Markdown file as read from disk.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OpenedFile {
-    pub path: String,
-    pub text: String,
-}
+use crate::files::{self, Document};
+use crate::settings::Settings;
 
 /// Set on a payload only when the app runs in benchmark mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -24,25 +18,25 @@ pub struct BenchInfo {
     pub steps: Option<String>,
 }
 
-/// What the page receives for each open: a file, or the reason it could not be read, or neither for an empty window.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// What the page receives for each open: the files that could be read and a message for each that could not.
+/// Both are empty for a new, empty window.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenPayload {
-    pub file: Option<OpenedFile>,
-    pub error: Option<String>,
+    pub files: Vec<Document>,
+    pub errors: Vec<String>,
     pub bench: Option<BenchInfo>,
 }
 
-impl OpenPayload {
-    pub fn empty() -> Self {
-        Self { file: None, error: None, bench: None }
-    }
-}
-
-fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
+/// What a new window's page starts with, so its first paint needs nothing more from Rust.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Boot {
+    #[serde(flatten)]
+    pub open: OpenPayload,
+    pub settings: Settings,
+    pub macros: String,
+    pub macros_path: String,
 }
 
 /// The local Markdown files among the URLs of an open-document event, in order.
@@ -50,28 +44,21 @@ pub fn markdown_paths(urls: &[Url]) -> Vec<PathBuf> {
     urls.iter()
         .filter(|url| url.scheme() == "file")
         .filter_map(|url| url.to_file_path().ok())
-        .filter(|path| is_markdown(path))
+        .filter(|path| files::is_markdown(path))
         .collect()
 }
 
-/// Reads a file for display. Never fails: an unreadable file becomes a message, and bytes that are not UTF-8 are
-/// shown with replacement characters.
-pub fn load(path: &Path) -> OpenPayload {
-    match fs::read(path) {
-        Ok(bytes) => OpenPayload {
-            file: Some(OpenedFile {
-                path: path.to_string_lossy().into_owned(),
-                text: String::from_utf8_lossy(&bytes).into_owned(),
-            }),
-            error: None,
-            bench: None,
-        },
-        Err(err) => OpenPayload {
-            file: None,
-            error: Some(format!("Could not read {}: {}", path.display(), err)),
-            bench: None,
-        },
+/// Reads files for display. Never fails: an unreadable file becomes a message.
+pub fn load<P: AsRef<Path>>(paths: &[P]) -> OpenPayload {
+    let mut payload = OpenPayload::default();
+    for path in paths {
+        let path = path.as_ref();
+        match files::read(path) {
+            Ok(document) => payload.files.push(document),
+            Err(err) => payload.errors.push(format!("Could not read {}: {}", path.display(), err)),
+        }
     }
+    payload
 }
 
 /// How a payload reaches the page.
@@ -93,7 +80,7 @@ pub fn route(window_exists: bool, page_ready: bool) -> Route {
     }
 }
 
-/// Payloads waiting for a page that is still loading.
+/// Payloads waiting for a window's page while it is still loading.
 #[derive(Default)]
 pub struct Inbox {
     page_ready: bool,
@@ -114,90 +101,63 @@ impl Inbox {
         self.page_ready = true;
         std::mem::take(&mut self.queued)
     }
-
-    /// A new window starts with a page that is not listening and nothing waiting.
-    pub fn reset(&mut self) {
-        self.page_ready = false;
-        self.queued.clear();
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
-    use tauri::Url;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("alva-open-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alva-open-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir.join(name)
+        dir
     }
 
     #[test]
     fn keeps_markdown_file_urls_and_decodes_their_paths() {
-        let urls = [
-            "file:///a/b.md",
-            "file:///a/My%20Notes/c.MARKDOWN",
-            "file:///a/%D7%A9%D7%9C%D7%95%D7%9D.md",
-            "file:///a/d.txt",
-            "file:///a/noextension",
-            "https://example.com/e.md",
+        let urls: Vec<Url> = [
+            "file:///tmp/notes/a%20b.md",
+            "file:///tmp/%D7%A9%D7%9C%D7%95%D7%9D.MARKDOWN",
+            "file:///tmp/picture.png",
+            "https://example.com/c.md",
         ]
-        .map(|u| Url::parse(u).unwrap());
+        .iter()
+        .map(|u| Url::parse(u).unwrap())
+        .collect();
         assert_eq!(
             markdown_paths(&urls),
-            ["/a/b.md", "/a/My Notes/c.MARKDOWN", "/a/שלום.md"].map(PathBuf::from)
+            [PathBuf::from("/tmp/notes/a b.md"), PathBuf::from("/tmp/שלום.MARKDOWN")]
         );
     }
 
     #[test]
-    fn loads_a_file_with_its_path_and_text() {
-        let path = scratch("plain.md");
-        fs::write(&path, "# hi\n").unwrap();
-        let payload = load(&path);
-        let file = payload.file.unwrap();
-        assert_eq!(file.text, "# hi\n");
-        assert_eq!(file.path, path.to_string_lossy());
-        assert_eq!(payload.error, None);
-    }
-
-    #[test]
-    fn loads_bytes_that_are_not_utf8_with_replacement_characters() {
-        let path = scratch("latin.md");
-        fs::write(&path, [b'a', 0xff, b'b']).unwrap();
-        let payload = load(&path);
-        assert_eq!(payload.file.unwrap().text, "a\u{fffd}b");
-        assert_eq!(payload.error, None);
-    }
-
-    #[test]
-    fn reports_a_missing_file_instead_of_failing() {
-        let payload = load(&scratch("gone.md"));
-        assert_eq!(payload.file, None);
-        assert!(payload.error.unwrap().contains("gone.md"));
+    fn loads_what_it_can_and_reports_the_rest() {
+        let dir = scratch("load");
+        let good = dir.join("a.md");
+        fs::write(&good, "# hi\n").unwrap();
+        let payload = load(&[good, dir.join("missing.md")]);
+        assert_eq!(payload.files.len(), 1);
+        assert_eq!(payload.files[0].text, "# hi\n");
+        assert_eq!(payload.errors.len(), 1);
+        assert!(payload.errors[0].starts_with("Could not read "));
     }
 
     #[test]
     fn routes_by_whether_a_window_exists_and_its_page_is_listening() {
         assert_eq!(route(false, false), Route::NewWindow);
-        assert_eq!(route(false, true), Route::NewWindow);
         assert_eq!(route(true, false), Route::Queue);
         assert_eq!(route(true, true), Route::Emit);
     }
 
     #[test]
     fn inbox_holds_files_until_the_page_is_ready_and_hands_them_over_once() {
-        let a = load(&scratch("a-missing.md"));
-        let b = OpenPayload::empty();
         let mut inbox = Inbox::default();
+        inbox.push(OpenPayload::default());
         assert!(!inbox.page_ready());
-        inbox.push(a.clone());
-        inbox.push(b.clone());
-        assert_eq!(inbox.mark_ready(), vec![a, b]);
+        assert_eq!(inbox.mark_ready().len(), 1);
         assert!(inbox.page_ready());
-        assert_eq!(inbox.mark_ready(), vec![]);
-        inbox.reset();
-        assert!(!inbox.page_ready());
+        assert!(inbox.mark_ready().is_empty());
     }
 }

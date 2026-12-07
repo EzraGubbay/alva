@@ -6,7 +6,14 @@ The name is the Hebrew עלווה, "foliage": each Markdown file is one leaf, an
 
 ## Status
 
-Early. So far Alva opens a Markdown file from Finder into an editor with its fonts and colours, and measures how fast it does so. Tabs, the reading view, rendered math, saving and the rest are on the way.
+Early, but already useful as a viewer. Alva opens Markdown files from Finder, the Dock, drag and drop or `⌘O` as tabs, and shows them in two views:
+
+- **Reading** (`⌃⌘R`): fully rendered, with math (MathJax), Mermaid diagrams, callouts, highlighted code, task lists, front matter and embedded HTML.
+- **Raw** (`⌥⌘S`): the file as plain Markdown source, editable.
+
+Saving (`⌘S`) never changes what you did not edit: line endings, a byte-order mark and the final newline stay as they were. A file that changes on disk reloads in place. Light and dark themes follow the system or the Theme menu. Math macros live in one file, opened from Format → Math Macros….
+
+The render-as-you-type Edit view is next.
 
 ## Design
 

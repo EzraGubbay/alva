@@ -1,6 +1,5 @@
 /* The Reading view: Folio's Prose column with Quire's rendered-Markdown styles, so a document looks as it does in Quire. */
 #reading {
-  height: calc(100% - 40px);
   box-sizing: border-box;
   overflow: auto;
   padding: 32px 24px 120px;

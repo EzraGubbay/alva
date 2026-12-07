@@ -1,51 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { noticeText, type OpenPayload, readBoot, titleFor } from './boot';
+import { nameOf, readBoot, readPayload } from './boot';
 
-const EMPTY: OpenPayload = { file: null, error: null, bench: null };
+const file = { path: '/a/b c.md', text: 'hi', bom: false, readOnly: false, modified: 5 };
 
 describe('readBoot', () => {
-  it('gives an empty payload when nothing was injected', () => {
-    expect(readBoot({})).toEqual(EMPTY);
+  it('reads files, settings and macros', () => {
+    const boot = readBoot({
+      __ALVA_BOOT__: {
+        files: [file],
+        errors: ['Could not read x'],
+        bench: { scenario: 'probe', steps: 'raw' },
+        settings: { theme: 'dark', textScale: 1.25 },
+        macros: '\\newcommand{\\R}{\\mathbb{R}}',
+        macrosPath: '/c/macros.tex',
+      },
+    });
+    expect(boot.files).toEqual([file]);
+    expect(boot.errors).toEqual(['Could not read x']);
+    expect(boot.bench).toEqual({ scenario: 'probe', steps: 'raw' });
+    expect(boot.settings).toEqual({ theme: 'dark', textScale: 1.25 });
+    expect(boot.macrosPath).toBe('/c/macros.tex');
   });
 
-  it('gives an empty payload when the injected value is malformed', () => {
-    expect(readBoot({ __ALVA_BOOT__: 'nope' })).toEqual(EMPTY);
-    expect(readBoot({ __ALVA_BOOT__: { file: { path: 1 } } })).toEqual(EMPTY);
-  });
+  it.each([undefined, null, 5, 'x', { files: 'no', settings: { theme: 'pink', textScale: 'big' }, bench: { scenario: 'nonsense' } }])(
+    'gives an empty window for %j',
+    (value) => {
+      expect(readBoot({ __ALVA_BOOT__: value })).toEqual({
+        files: [],
+        errors: [],
+        bench: null,
+        settings: { theme: 'system', textScale: 1 },
+        macros: null,
+        macrosPath: null,
+      });
+    },
+  );
 
-  it('returns the injected payload', () => {
-    const p: OpenPayload = { file: { path: '/a/b c.md', text: 'hi' }, error: null, bench: { scenario: 'open' } };
-    expect(readBoot({ __ALVA_BOOT__: p })).toEqual(p);
+  it('drops a malformed file and keeps the good ones', () => {
+    expect(readPayload({ files: [{ path: 5 }, file], errors: [] }).files).toEqual([file]);
   });
 });
 
-describe('titleFor', () => {
-  it('is the file name', () => {
-    expect(titleFor({ file: { path: '/a/b c.md', text: '' }, error: null, bench: null })).toBe('b c.md');
-  });
-
-  it('is the app name without a file', () => {
-    expect(titleFor(EMPTY)).toBe('Alva');
-  });
-});
-
-describe('noticeText', () => {
-  it('is the error message', () => {
-    expect(noticeText({ file: null, error: 'Could not read x', bench: null })).toBe('Could not read x');
-  });
-
-  it('is empty when there is no error', () => {
-    expect(noticeText(EMPTY)).toBe('');
-  });
-});
-
-describe('benchmark info', () => {
-  it('accepts a probe with its steps', () => {
-    const p = { file: null, error: null, bench: { scenario: 'probe', steps: 'raw,theme:dark' } };
-    expect(readBoot({ __ALVA_BOOT__: p }).bench).toEqual({ scenario: 'probe', steps: 'raw,theme:dark' });
-  });
-
-  it('rejects a scenario it does not know', () => {
-    expect(readBoot({ __ALVA_BOOT__: { file: null, error: null, bench: { scenario: 'nonsense' } } }).bench).toBeNull();
+describe('nameOf', () => {
+  it('is the last part of the path, or Untitled', () => {
+    expect(nameOf('/a/b c.md')).toBe('b c.md');
+    expect(nameOf(null)).toBe('Untitled');
   });
 });

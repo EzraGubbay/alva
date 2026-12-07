@@ -1,27 +1,28 @@
 import { undo } from '@codemirror/commands';
 import { describe, expect, it } from 'vitest';
-import { createEditor, showDocument } from './editor';
+import { createEditor, createState, showDocument } from './editor';
 
 describe('editor', () => {
-  it('shows the text it was created with', () => {
-    const view = createEditor(document.body, 'a\nb');
-    expect(view.state.doc.toString()).toBe('a\nb');
-    view.destroy();
+  it('holds the text it was given', () => {
+    const view = createEditor(document.createElement('div'), '# Title\n\nשלום $x^2$\n');
+    expect(view.state.doc.toString()).toBe('# Title\n\nשלום $x^2$\n');
   });
 
-  it('replaces the document, and undo does not reach back into the previous one', () => {
-    const view = createEditor(document.body, 'a\nb');
+  it('keeps undo history apart for each document', () => {
+    const view = createEditor(document.createElement('div'), 'first');
     view.dispatch({ changes: { from: 0, insert: 'x' } });
-    showDocument(view, 'שלום $x$');
-    expect(view.state.doc.toString()).toBe('שלום $x$');
-    expect(undo(view)).toBe(false);
-    expect(view.state.doc.toString()).toBe('שלום $x$');
-    view.destroy();
+    showDocument(view, 'second');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('second');
   });
 
-  it('wraps long lines and reads direction per line', () => {
-    const view = createEditor(document.body, 'x');
-    expect(view.lineWrapping).toBe(true);
-    view.destroy();
+  it('keeps a state usable after another one was shown', () => {
+    const view = createEditor(document.createElement('div'), 'one');
+    view.dispatch({ changes: { from: 3, insert: '!' } });
+    const first = view.state;
+    view.setState(createState('two'));
+    view.setState(first);
+    undo(view);
+    expect(view.state.doc.toString()).toBe('one');
   });
 });
