@@ -1,5 +1,6 @@
 //! Alva's native side: it receives files from the system, reads them, and hands them to the document window.
 
+mod bench;
 mod open;
 mod window;
 
@@ -9,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+use bench::Bench;
 use open::{Inbox, OpenPayload, Route};
 
 /// Wall-clock milliseconds since the Unix epoch.
@@ -33,9 +35,15 @@ impl Shell {
     }
 }
 
+fn bench(app: &AppHandle) -> Option<&Bench> {
+    app.state::<Option<Bench>>().inner().as_ref()
+}
+
 /// Gets a payload on screen: in a new window, or in the existing one.
-fn deliver(app: &AppHandle, payload: OpenPayload) {
+fn deliver(app: &AppHandle, mut payload: OpenPayload) {
     let shell = app.state::<Shell>();
+    let bench = bench(app);
+    payload.bench = bench.map(Bench::info);
     let existing = app.get_webview_window(window::LABEL);
     let mut inbox = shell.inbox();
     match open::route(existing.is_some(), inbox.page_ready()) {
@@ -45,6 +53,9 @@ fn deliver(app: &AppHandle, payload: OpenPayload) {
             if let Err(err) = window::create(app, &payload) {
                 eprintln!("alva: could not create the window: {err}");
             }
+            if let Some(bench) = bench {
+                bench.mark("tWindowBuilt");
+            }
         }
         Route::Queue => inbox.push(payload),
         Route::Emit => {
@@ -52,6 +63,9 @@ fn deliver(app: &AppHandle, payload: OpenPayload) {
             if let Some(window) = existing {
                 if let Err(err) = window.emit("open-file", &payload) {
                     eprintln!("alva: could not send the file to the window: {err}");
+                }
+                if let Some(bench) = bench {
+                    bench.mark("tEmitted");
                 }
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -71,10 +85,10 @@ fn frontend_ready(shell: State<'_, Shell>) -> Vec<OpenPayload> {
 }
 
 pub fn run(t_main: f64) {
-    let _ = t_main;
     let app = tauri::Builder::default()
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![frontend_ready])
+        .manage(Bench::from_env(t_main))
+        .invoke_handler(tauri::generate_handler![frontend_ready, bench::bench_report])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -83,14 +97,26 @@ pub fn run(t_main: f64) {
             std::process::exit(1);
         }
     };
+    if let Some(bench) = bench(app.handle()) {
+        bench.mark("tBuilt");
+    }
 
     app.run(|app, event| match event {
         // A double-clicked file arrives as an open-document event, not as a command-line argument.
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
+            if let Some(bench) = bench(app) {
+                bench.mark_open();
+            }
             // One document per window for now, so the last file of a multi-file open wins.
             match open::markdown_paths(&urls).last() {
-                Some(path) => deliver(app, open::load(path)),
+                Some(path) => {
+                    let payload = open::load(path);
+                    if let Some(bench) = bench(app) {
+                        bench.mark("tRead");
+                    }
+                    deliver(app, payload);
+                }
                 None if !has_window(app) => deliver(app, OpenPayload::empty()),
                 None => {}
             }
