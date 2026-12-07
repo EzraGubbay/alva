@@ -146,6 +146,11 @@ describe('inline elements', () => {
     expect(seen(doc, 2, 26)).toBe('a ⟦img:pic.png|alt text|selected⟧ b');
     expect(seen('![alt][ref]')).toBe('![alt][ref]');
   });
+  it('what runs over a line break is never hidden', () => {
+    for (const doc of ['![alt\ntext](x.png)', 'a <span\nclass="x">b</span>', '[a](http://x\n"title")', '[a](\nhttp://x)']) {
+      expect(seen(doc)).toBe(doc);
+    }
+  });
   it('escapes and entities show the character', () => {
     expect(seen('a \\* b &amp; c')).toBe('a * b & c');
     expect(seen('a \\* b &amp; c', 3)).toBe('a \\* b & c');

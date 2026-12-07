@@ -308,15 +308,27 @@ const imagePanel = StateField.define<{ from: number; to: number; tooltip: Toolti
         };
         const path = field('Path', read(url.from, url.to));
         const alt = field('Alt text', read((marks[0] as SyntaxNode).to, (marks[1] as SyntaxNode).from));
+        const altSpan = { from: (marks[0] as SyntaxNode).to, to: (marks[1] as SyntaxNode).from };
+        // Only the part that was changed is written, so the rest of the image stays as it was typed.
         const commit = () => {
-          const next = `![${alt.value.replace(/[[\]]/g, '')}](${path.value.trim()}${title ? ` ${read(title.from, title.to)}` : ''})`;
-          if (next === read(from, to)) return;
-          view.dispatch({ changes: { from, to, insert: next }, selection: { anchor: from, head: from + next.length }, userEvent: 'input.image' });
+          const changes = [];
+          if (path.value.trim() !== read(url.from, url.to)) {
+            const next = path.value.trim();
+            changes.push({ from: url.from, to: url.to, insert: /\s/.test(next) && !next.startsWith('<') ? `<${next}>` : next });
+          }
+          if (alt.value !== read(altSpan.from, altSpan.to)) {
+            changes.push({ from: altSpan.from, to: altSpan.to, insert: alt.value.replace(/[[\]\n]/g, '') });
+          }
+          if (changes.length === 0) return;
+          const tr = view.state.update({ changes, userEvent: 'input.image' });
+          view.dispatch(tr, { selection: { anchor: tr.changes.mapPos(from, -1), head: tr.changes.mapPos(to, 1) } });
         };
         for (const input of [path, alt]) {
+          const original = input.value;
           input.addEventListener('change', commit);
           input.addEventListener('keydown', (event) => {
             event.stopPropagation();
+            if (event.key === 'Escape') input.value = original;
             if (event.key === 'Enter' || event.key === 'Escape') view.focus();
           });
         }

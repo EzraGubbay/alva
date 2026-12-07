@@ -14,6 +14,8 @@ export interface Table {
   /** The header row, then the body rows. */
   rows: Cell[][];
   align: Align[];
+  /** The source, line by line: an edit to one row leaves the others as they were written. */
+  lines: string[];
 }
 
 function splitRow(line: string, offset: number): Cell[] {
@@ -50,7 +52,7 @@ export function parseTable(source: string): Table | null {
     const right = text.endsWith(':');
     return left && right ? 'center' : right ? 'right' : left ? 'left' : null;
   });
-  return { rows, align };
+  return { rows, align, lines };
 }
 
 /** What a cell's text has to become to sit between pipes on one line. */
@@ -77,6 +79,22 @@ export type TableEdit =
 
 /** The table's source after an edit to its shape, or to a cell its row does not have yet. */
 export function editTable(table: Table, edit: TableEdit): string {
+  // Rows are lines: adding, removing or completing one touches only that line.
+  if ('row' in edit && table.lines.length > 0) {
+    const cells = Math.max(table.align.length, ...table.rows.map((row) => row.length));
+    const line = (texts: string[]) => `| ${Array.from({ length: cells }, (_, i) => texts[i] ?? '').join(' | ')} |`;
+    const lines = [...table.lines];
+    // The delimiter is line 1, so body row r is line r + 1.
+    const at = (row: number) => (row === 0 ? 0 : row + 1);
+    if (edit.kind === 'cell') {
+      const texts = (table.rows[edit.row] ?? []).map((cell) => cell.text);
+      texts[edit.column] = escapeCell(edit.text);
+      lines[at(edit.row)] = line(texts);
+    } else if (edit.kind === 'row-above') lines.splice(Math.max(2, at(edit.row)), 0, line([]));
+    else if (edit.kind === 'row-below') lines.splice(Math.max(2, at(edit.row) + 1), 0, line([]));
+    else if (edit.row > 0) lines.splice(at(edit.row), 1);
+    return lines.join('\n');
+  }
   const width = Math.max(table.align.length, ...table.rows.map((row) => row.length));
   let rows = table.rows.map((row) => Array.from({ length: width }, (_, i) => row[i]?.text ?? ''));
   let align = Array.from({ length: width }, (_, i) => table.align[i] ?? null);

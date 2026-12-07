@@ -126,7 +126,9 @@ function insertBlock(view: EditorView, block: string, caret: number): void {
   const { state } = view;
   const range = state.selection.main;
   const line = state.doc.lineAt(range.from);
-  const lead = line.text.trim() === '' ? '' : state.sliceDoc(line.from, range.from).trim() === '' ? '' : '\n\n';
+  const above = line.number > 1 ? state.doc.line(line.number - 1).text.trim() : '';
+  // A block needs an empty line above it: `---` right under a paragraph would turn that paragraph into a heading.
+  const lead = state.sliceDoc(line.from, range.from).trim() !== '' ? '\n\n' : above !== '' ? '\n' : '';
   const after = state.doc.lineAt(range.to);
   const tail = state.sliceDoc(range.to, after.to).trim() === '' ? '' : '\n\n';
   const insert = `${lead}${block}${tail}`;

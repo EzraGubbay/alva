@@ -77,6 +77,10 @@ function parseMathBlock(cx: BlockContext, line: Line): boolean {
 /** YAML front matter: only at the very start of the file, between a `---` line and a `---` or `...` line. */
 function parseFrontMatter(cx: BlockContext, line: Line): boolean {
   if (cx.lineStart !== 0 || !/^---[ \t]*$/.test(line.text)) return false;
+  // Without a closing line this is a rule, not front matter. The parser cannot go back once lines are taken, so
+  // the text is looked at first. (The parser has its input; its types do not show it.)
+  const input = (cx as unknown as { input?: { length: number; read(from: number, to: number): string } }).input;
+  if (input && !/\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.test(input.read(0, input.length))) return false;
   const marks = [cx.elt('FrontMatterMark', 0, 3)];
   let end = -1;
   while (cx.nextLine()) {

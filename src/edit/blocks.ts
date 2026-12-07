@@ -1,7 +1,7 @@
 // Blocks the Edit view shows as their result while the caret is elsewhere: display math, Mermaid diagrams,
 // algorithms and HTML. They come from a state field, because they stand in for whole lines.
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Range, StateField } from '@codemirror/state';
+import { type EditorState, type Range, RangeSet, type RangeValue, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { typeset } from '../math';
@@ -32,6 +32,11 @@ async function fill(el: HTMLElement, kind: BlockKind, source: string, done: () =
   if (kind === 'math') return showFormula(el, source, true, done);
   if (kind === 'html') {
     el.innerHTML = sanitize(source);
+    // HTML with nothing to see (an anchor, a comment, a script) would vanish: it shows as its source instead.
+    if (el.textContent?.trim() === '' && !el.querySelector('img, svg, video, audio, hr, table, input')) {
+      el.textContent = source;
+      el.classList.add('cm-src');
+    }
     return;
   }
   const key = `${kind}:${document.documentElement.dataset.theme}:${source}`;
@@ -124,6 +129,25 @@ const CONTAINERS = new Set(['Document', 'Blockquote', 'BulletList', 'OrderedList
 
 interface Blocks {
   deco: DecorationSet;
+  /** The blocks showing their result: the caret steps over each as one thing. */
+  atomic: RangeSet<RangeValue>;
+  /** The blocks the selection is in, as text: while it stays the same, moving the caret changes nothing here. */
+  open: string;
+}
+
+const OPENABLE = new Set(['MathBlock', 'FencedCode', 'HTMLBlock']);
+
+function openKey(state: EditorState): string {
+  const tree = syntaxTree(state);
+  const found = new Set<number>();
+  for (const end of revealed(state)) {
+    for (const side of [-1, 1] as const) {
+      for (let node: SyntaxNode | null = tree.resolveInner(end, side); node; node = node.parent) {
+        if (OPENABLE.has(node.name)) found.add(node.from);
+      }
+    }
+  }
+  return [...found].sort((a, b) => a - b).join(',');
 }
 
 function compute(state: EditorState): Blocks {
@@ -154,22 +178,33 @@ function compute(state: EditorState): Blocks {
       return false;
     },
   });
-  return { deco: Decoration.set(out, true) };
+  const deco = Decoration.set(out, true);
+  const atomic: Range<RangeValue>[] = [];
+  for (const cursor = deco.iter(); cursor.value; cursor.next()) {
+    if (cursor.to > cursor.from) atomic.push(cursor.value.range(cursor.from, cursor.to));
+  }
+  return { deco, atomic: RangeSet.of(atomic), open: openKey(state) };
 }
 
 export const blockField = StateField.define<Blocks>({
   create: compute,
   update(value, tr) {
     // Nothing may move under an input method while it is composing a character.
-    if (tr.isUserEvent('input.type.compose')) return { deco: value.deco.map(tr.changes) };
+    if (tr.isUserEvent('input.type.compose')) {
+      return { deco: value.deco.map(tr.changes), atomic: value.atomic.map(tr.changes), open: value.open };
+    }
     const again =
       tr.docChanged ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
-      revealed(tr.startState) !== revealed(tr.state) ||
-      tr.effects.some((effect) => effect.is(refresh));
+      tr.effects.some((effect) => effect.is(refresh)) ||
+      // A caret that moves without entering or leaving a block changes nothing.
+      (revealed(tr.startState) !== revealed(tr.state) && openKey(tr.state) !== value.open);
     return again ? compute(tr.state) : value;
   },
-  provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
+  provide: (field) => [
+    EditorView.decorations.from(field, (value) => value.deco),
+    EditorView.atomicRanges.of((view) => view.state.field(field, false)?.atomic ?? RangeSet.empty),
+  ],
 });
 
 /** Whether the line starting at `pos` is inside a block that is showing its result. */

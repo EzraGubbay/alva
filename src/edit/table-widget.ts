@@ -40,7 +40,8 @@ function cellAt(dom: HTMLElement, row: number, column: number): HTMLElement | nu
 
 function apply(view: EditorView, dom: HTMLElement, edit: TableEdit): void {
   const state = live.get(dom);
-  if (!state) return;
+  // A table that has left the page (its tab was switched away) is no longer this view's to change.
+  if (!state || !dom.isConnected) return;
   const from = view.posAtDOM(dom);
   const cell = edit.kind === 'cell' ? state.table.rows[edit.row]?.[edit.column] : undefined;
   if (edit.kind === 'cell' && cell) {
@@ -57,7 +58,7 @@ function apply(view: EditorView, dom: HTMLElement, edit: TableEdit): void {
 function draw(view: EditorView, dom: HTMLElement, source: string): void {
   const table = parseTable(source);
   const previous = live.get(dom);
-  const state: Live = { source, table: table ?? { rows: [], align: [] }, next: previous?.next ?? null };
+  const state: Live = { source, table: table ?? { rows: [], align: [], lines: [] }, next: previous?.next ?? null };
   live.set(dom, state);
   if (!table) {
     dom.textContent = source;
@@ -110,7 +111,8 @@ function startEdit(view: EditorView, dom: HTMLElement, cell: HTMLElement): void 
   const before = state.table.rows[row]?.[column]?.text ?? '';
   const shown = cell.innerHTML;
   cell.contentEditable = 'plaintext-only';
-  cell.textContent = before.replace(/<br\s*\/?>/gi, '\n');
+  const editable = before.replace(/<br\s*\/?>/gi, '\n');
+  cell.textContent = editable;
   cell.classList.add('cm-cell-editing');
   cell.focus();
   const selection = getSelection();
@@ -125,19 +127,21 @@ function startEdit(view: EditorView, dom: HTMLElement, cell: HTMLElement): void 
     cell.contentEditable = 'false';
     cell.classList.remove('cm-cell-editing');
     const text = escapeCell(cell.textContent ?? '');
+    // Changed means changed by typing: a cell that was only clicked is written back as it was.
+    const changed = (cell.textContent ?? '') !== editable;
     const rows = state.table.rows.length;
     const columns = cell.parentElement?.childElementCount ?? 1;
     if (next && next.row >= rows) {
       // Tab in the last cell makes a new row.
       state.next = { row: rows, column: 0 };
-      if (keep && text !== before) apply(view, dom, { kind: 'cell', row, column, text });
+      if (keep && changed) apply(view, dom, { kind: 'cell', row, column, text });
       const fresh = live.get(dom) ?? state;
       fresh.next = { row: rows, column: 0 };
       apply(view, dom, { kind: 'row-below', row: rows - 1 });
       return;
     }
     const target = next && next.row >= 0 && next.column >= 0 && next.column < columns ? next : null;
-    if (keep && text !== before) {
+    if (keep && changed) {
       state.next = target;
       apply(view, dom, { kind: 'cell', row, column, text });
       return;

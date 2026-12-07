@@ -70,5 +70,6 @@ describe('front matter', () => {
     expect(nodes('---\ntitle: T\n---\n# H', 'FrontMatter', 'ATXHeading1')).toEqual(['FrontMatter:---\ntitle: T\n---', 'ATXHeading1:# H']);
     expect(nodes('text\n\n---\ntitle: T\n---', 'FrontMatter')).toEqual([]);
     expect(nodes('---\ntitle: T\n', 'FrontMatter')).toEqual([]);
+    expect(nodes('---\n\n# Title\n\n- a', 'ATXHeading1', 'BulletList')).toEqual(['ATXHeading1:# Title', 'BulletList:- a']);
   });
 });

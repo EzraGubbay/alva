@@ -21,9 +21,9 @@ describe('tables', () => {
     expect(texts('A | B\n--|--\n1 | 2')).toEqual([['A', 'B'], ['1', '2']]);
   });
   it('adds and removes rows and columns', () => {
-    expect(editTable(table, { kind: 'row-below', row: 1 })).toBe('| A | B |\n| :--- | ---: |\n| 1 | x \\| y |\n|  |  |\n| 2 |  |');
-    expect(texts(editTable(table, { kind: 'row-above', row: 0 }))).toEqual([['A', 'B'], ['', ''], ['1', 'x \\| y'], ['2', '']]);
-    expect(texts(editTable(table, { kind: 'row-delete', row: 1 }))).toEqual([['A', 'B'], ['2', '']]);
+    expect(editTable(table, { kind: 'row-below', row: 1 })).toBe('| A | B |\n|:--|--:|\n| 1 | x \\| y |\n|  |  |\n| 2 |');
+    expect(texts(editTable(table, { kind: 'row-above', row: 0 }))).toEqual([['A', 'B'], ['', ''], ['1', 'x \\| y'], ['2']]);
+    expect(texts(editTable(table, { kind: 'row-delete', row: 1 }))).toEqual([['A', 'B'], ['2']]);
     expect(texts(editTable(table, { kind: 'row-delete', row: 0 }))).toHaveLength(3);
     expect(texts(editTable(table, { kind: 'column-right', column: 0 }))).toEqual([['A', '', 'B'], ['1', '', 'x \\| y'], ['2', '', '']]);
     expect(texts(editTable(table, { kind: 'column-delete', column: 0 }))).toEqual([['B'], ['x \\| y'], ['']]);

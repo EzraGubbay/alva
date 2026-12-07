@@ -90,7 +90,9 @@ export function buildDecorations(
     else lineClasses.set(from, [name]);
   };
   const add = (deco: Decoration, from: number, to: number) => {
-    if (to > from) out.push(deco.range(from, to));
+    if (to <= from) return;
+    // Nothing that runs over a line break can be hidden from here; it shows in grey instead.
+    out.push((deco === hide && text(from, to).includes('\n') ? grey : deco).range(from, to));
   };
   /** Markers: grey while shown, gone otherwise. */
   const marker = (shown: boolean, from: number, to: number) => add(shown ? grey : hide, from, to);
@@ -222,7 +224,7 @@ export function buildDecorations(
           const url = node.getChild('URL');
           const [open, close] = children(node, 'LinkMark');
           // An image by reference has no address here, and stays as it is written.
-          if (!url || !open || !close) return false;
+          if (!url || !open || !close || text(from, to).includes('\n')) return false;
           const src = text(url.from, url.to).replace(/^<|>$/g, '');
           const widget = new ImageWidget(src, text(open.to, close.from), ends.length === 2 && ends.includes(from) && ends.includes(to));
           out.push(Decoration.replace({ widget, atomic: true }).range(from, to));
@@ -275,7 +277,8 @@ export function buildDecorations(
             return false;
           }
           closers.add(close.from);
-          const shown = touches(from, close.to);
+          // A tag written over two lines cannot be hidden, so its partner stays too.
+          const shown = touches(from, close.to) || text(from, to).includes('\n') || text(close.from, close.to).includes('\n');
           marker(shown, from, to);
           marker(shown, close.from, close.to);
           if (effect) add(style(effect), to, close.from);

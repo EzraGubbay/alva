@@ -214,9 +214,16 @@ function showEditor(tab: Tab, restoreScroll: boolean) {
   syncFocus(editor);
 }
 
+/** A table cell being edited holds text the document does not have yet: this puts it there. */
+function settle() {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el.classList.contains('cm-cell-editing')) el.blur();
+}
+
 /** Makes a tab the one on screen. */
 async function activate(tab: Tab | null): Promise<void> {
   if (tab === active) return;
+  settle();
   keepScroll();
   active = tab;
   renderTabs();
@@ -232,6 +239,7 @@ async function activate(tab: Tab | null): Promise<void> {
 async function setMode(mode: Mode): Promise<void> {
   const tab = active;
   if (!tab || tab.mode === mode) return;
+  settle();
   keepScroll();
   const from = tab.mode;
   const scroller = from === 'reading' ? readingHost : editor.scrollDOM;
@@ -338,6 +346,7 @@ async function reload(tab: Tab, force: boolean): Promise<void> {
 
 /** Saves a tab. Resolves false when the user cancelled or the file could not be written. */
 async function save(tab: Tab, saveAs = false): Promise<boolean> {
+  settle();
   let path = tab.path;
   if (!path || saveAs || tab.readOnly) {
     path = await call<string | null>('pick_save_path', { suggested: tab.path });
@@ -369,6 +378,7 @@ async function save(tab: Tab, saveAs = false): Promise<boolean> {
 
 /** Asks about unsaved changes. Resolves false when the tab must stay open. */
 async function mayClose(tab: Tab): Promise<boolean> {
+  settle();
   if (!isDirty(tab)) return true;
   await activate(tab);
   const answer = await call<string>('confirm_close', { name: nameOf(tab.path) });
@@ -496,8 +506,13 @@ function onMenu(id: string) {
     if (!editing) return readingFind.next(id === 'find-next' ? 1 : -1);
     return void (id === 'find-next' ? findNext(editor) : findPrevious(editor));
   }
-  if (id === 'undo') return void (editing && undo(editor));
-  if (id === 'redo') return void (editing && redo(editor));
+  if (id === 'undo' || id === 'redo') {
+    // In a text field of its own (find, an image's path, a table cell) undo belongs to that field.
+    const el = document.activeElement;
+    const own = el instanceof HTMLInputElement || (el instanceof HTMLElement && el.isContentEditable && el !== editor.contentDOM);
+    if (own) return void document.execCommand(id);
+    return void (editing && (id === 'undo' ? undo(editor) : redo(editor)));
+  }
   if (id.startsWith('fmt-') || id.startsWith('label-')) return void (editing && !tab.readOnly && format(editor, id));
   if (id === 'save') void save(tab);
   else if (id === 'save-as') void save(tab, true);

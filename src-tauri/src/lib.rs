@@ -162,7 +162,10 @@ fn remember(app: &AppHandle, paths: &[String]) {
     }
     if settings.recent != before {
         let _ = settings.save(&shell.config_dir);
-        refresh_menu(app, &settings);
+        // Building the menu waits for the main thread, which may itself be waiting for the settings: let go first.
+        let current = settings.clone();
+        drop(settings);
+        refresh_menu(app, &current);
     }
 }
 
@@ -458,7 +461,10 @@ fn window_gone(app: &AppHandle, label: &str) {
     lock(&shell.focus).retain(|known| known != label);
     lock(&shell.watched).remove(label);
     lock(&shell.showing).remove(label);
-    save_session(app);
+    // Closing the last window is not closing its tabs: they come back at the next start.
+    if !lock(&shell.watched).is_empty() {
+        save_session(app);
+    }
     let others = app.webview_windows().keys().any(|known| known != label);
     if shell.quitting.load(Ordering::Relaxed) && !others {
         app.exit(0);

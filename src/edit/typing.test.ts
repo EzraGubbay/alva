@@ -107,6 +107,7 @@ describe('format commands', () => {
     ['fmt-bullet', '> o|ne', '> - o|ne'],
     ['label-theorem', '|', '**Theorem:** |'],
     ['fmt-rule', 'a\n\n|', 'a\n\n---\n|'],
+    ['fmt-rule', 'a\n|', 'a\n\n---\n|'],
   ])('%s on %s', (id, before, expected) => {
     expect(after(before, (view) => format(view, id))).toBe(expected);
   });
