@@ -62,8 +62,11 @@ jobs:
           dmg=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
           codesign --force --sign - "$dmg"
           codesign --verify --verbose "$dmg"
-          codesign --verify --deep --strict --verbose src-tauri/target/${{ matrix.target }}/release/bundle/macos/Alva.app
-          codesign -dv src-tauri/target/${{ matrix.target }}/release/bundle/macos/Alva.app 2>&1 | grep 'Signature=adhoc'
+          # The build removes the loose app once it is inside the image, so the app is checked there.
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint /tmp/alva-dmg
+          codesign --verify --deep --strict --verbose /tmp/alva-dmg/Alva.app
+          codesign -dv /tmp/alva-dmg/Alva.app 2>&1 | grep 'Signature=adhoc'
+          hdiutil detach /tmp/alva-dmg
 
       - uses: actions/upload-artifact@v7
         with:
