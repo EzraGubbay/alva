@@ -5,7 +5,9 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, type ViewUpdate } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { GFM } from '@lezer/markdown';
-import { editView, setFocused, typing } from './edit/live';
+import { languages } from '@codemirror/language-data';
+import { editView, typing } from './edit/live';
+import { setFocused } from './edit/reveal';
 import { alvaMarkdown } from './edit/syntax';
 
 /** The two views that are this editor: Edit renders as you type, Raw shows the file as it is. */
@@ -20,7 +22,7 @@ export const editorEvents = {
 };
 
 /** Markdown as Quire reads it: CommonMark, GitHub's additions, math, ==highlight==, [[wiki links]] and front matter. */
-export const language = markdown({ base: commonmarkLanguage, extensions: [GFM, alvaMarkdown], addKeymap: false });
+export const language = markdown({ base: commonmarkLanguage, extensions: [GFM, alvaMarkdown], addKeymap: false, codeLanguages: languages });
 
 const theme = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
@@ -47,13 +49,22 @@ const rawColours = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--eg-muted)' },
 ]);
 
+// Code inside a block, in the colours the Reading view uses.
+const codeColours = HighlightStyle.define([
+  { tag: [tags.keyword, tags.typeName, tags.className, tags.standard(tags.name), tags.modifier, tags.operatorKeyword], color: 'var(--quire-term-theorem-ink)' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--quire-term-example-ink)' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--quire-term-claim-ink)' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.definition(tags.variableName), tags.attributeName, tags.tagName], color: 'var(--quire-term-definition-ink)' },
+  { tag: tags.comment, color: 'var(--eg-muted)', fontStyle: 'italic' },
+]);
+
 const handlers = {
   follow: (link: { href: string | null; wikilink: string | null }) => editorEvents.onFollow(link),
   texNames: () => editorEvents.texNames(),
 };
 
 const modes: Record<EditorMode, Extension> = {
-  edit: editView(handlers),
+  edit: [editView(handlers), syntaxHighlighting(codeColours)],
   raw: [
     lineNumbers(),
     syntaxHighlighting(rawColours),

@@ -152,11 +152,103 @@
   vertical-align: middle;
 }
 
-/* Blocks the Edit view does not render yet show as source. */
+/* Source that is edited as it is: display math, HTML and tables. */
 .alva-edit .cm-src {
   font-family: var(--eg-font-mono);
   font-size: calc(13px * var(--alva-text-scale, 1));
   color: var(--eg-text-2);
+}
+
+/* A code block is a box made of its lines. */
+.alva-edit .cm-code-line {
+  font-family: var(--eg-font-mono);
+  font-size: calc(13px * var(--alva-text-scale, 1));
+  background: var(--eg-surface-2);
+  border: 0 solid var(--eg-rule);
+  border-width: 0 1px;
+  padding: 0 14px 0 calc(var(--quote, 0) * 15px + var(--list, 0) * 1.7em + 14px);
+}
+.alva-edit .cm-code-first {
+  border-top-width: 1px;
+  border-radius: var(--eg-radius-card) var(--eg-radius-card) 0 0;
+  padding-top: 4px;
+}
+.alva-edit .cm-code-last {
+  border-bottom-width: 1px;
+  border-radius: 0 0 var(--eg-radius-card) var(--eg-radius-card);
+  padding-bottom: 4px;
+}
+.alva-edit .cm-code-first.cm-code-last {
+  border-radius: var(--eg-radius-card);
+}
+.alva-edit .cm-fence-hidden {
+  font-size: 0;
+  line-height: 0;
+  padding-top: 11px;
+  padding-bottom: 0;
+}
+.alva-edit .cm-front {
+  color: var(--eg-text-2);
+}
+
+/* Callouts: the tinted box of the Reading view, made of the quote's lines. */
+.alva-edit .cm-callout {
+  color: var(--eg-text);
+  background: var(--callout-bg, var(--eg-surface-2));
+  box-shadow: inset 3px 0 0 var(--callout-ink, var(--eg-rule));
+  padding-right: 14px;
+}
+.alva-edit .cm-callout-first {
+  padding-top: 10px;
+  border-top-right-radius: var(--eg-radius-card);
+}
+.alva-edit .cm-callout-last {
+  padding-bottom: 8px;
+  border-bottom-right-radius: var(--eg-radius-card);
+}
+.alva-edit .cm-callout-title {
+  font: 600 0.92em / 1.3 var(--eg-font-ui);
+  color: var(--callout-ink, var(--eg-text-2));
+  padding-bottom: 6px;
+}
+
+/* Blocks shown as their result. They take the Reading view's styles, without its column. */
+.alva-edit .cm-block {
+  display: block;
+  max-width: none;
+  margin: 0;
+  padding: 4px 0;
+  cursor: text;
+}
+.alva-edit .cm-block > :first-child {
+  margin-top: 0;
+}
+.alva-edit .cm-block > :last-child {
+  margin-bottom: 0;
+}
+.alva-edit .cm-block-math {
+  text-align: center;
+  overflow-x: auto;
+  padding: 12px 0;
+}
+.alva-edit .cm-block mjx-container[display="true"] {
+  margin: 0;
+}
+.alva-edit .cm-block-mermaid {
+  text-align: center;
+}
+.alva-edit .cm-block-mermaid pre.mermaid {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.alva-edit .cm-block-preview {
+  margin-top: 6px;
+  padding: 10px 12px;
+  background: var(--eg-surface);
+  border: 1px solid var(--eg-rule);
+  border-radius: var(--eg-radius-card);
+  cursor: default;
 }
 
 /* Floating panels: the live formula under the caret, and the list of TeX names. */

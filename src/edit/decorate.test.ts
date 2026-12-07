@@ -183,7 +183,29 @@ describe('blocks', () => {
   });
   it('blank lines are marked, except inside source blocks', () => {
     expect(classesAt('a\n\nb', 2)).toEqual(['cm-blank']);
-    expect(classesAt('```\n\n```', 4)).toEqual(['cm-src']);
+    expect(classesAt('```\n\n```', 4)).toEqual(['cm-code-line']);
+  });
+  it('code is a box, with its fences showing only while the caret is in it', () => {
+    const doc = 'a\n\n```js\nlet a;\n```';
+    expect(classesAt(doc, 3)).toEqual(['cm-code-first', 'cm-code-line', 'cm-fence-hidden']);
+    expect(classesAt(doc, 9)).toEqual(['cm-code-line']);
+    expect(classesAt(doc, 16)).toEqual(['cm-code-last', 'cm-code-line', 'cm-fence-hidden']);
+    expect(classesAt(doc, 3, 10)).toEqual(['cm-code-first', 'cm-code-line', 'cm-mark']);
+  });
+  it('front matter is edited in place, with grey marks', () => {
+    const doc = '---\ntitle: T\n---\n\n# H';
+    expect(seen(doc)).toBe('---\ntitle: T\n---\n\nH');
+    expect(classesAt(doc, 0)).toEqual(['cm-code-first', 'cm-code-line', 'cm-front', 'cm-mark']);
+    expect(classesAt(doc, 4)).toEqual(['cm-code-line', 'cm-front']);
+  });
+  it('a callout keeps its box, and shows its marker only while the caret touches it', () => {
+    const doc = '> [!theorem] Title\n> Body';
+    expect(seen(doc)).toBe('Title\nBody');
+    expect(seen(doc, 5)).toBe('[!theorem] Title\nBody');
+    expect(seen(doc, 15)).toBe('Title\nBody');
+    expect(classesAt(doc, 0)).toEqual(['cm-callout', 'cm-callout-first', 'cm-callout-title', 'cm-quote']);
+    expect(classesAt(doc, 19)).toEqual(['cm-callout', 'cm-callout-last', 'cm-quote']);
+    expect(seen('> [!note]\n> Body')).toBe('Note\nBody');
   });
   it('code keeps every character', () => {
     const doc = '```js\nconst a = **b**;\n```';

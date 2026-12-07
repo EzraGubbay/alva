@@ -9,7 +9,8 @@ import { undo, redo } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { format } from './edit/commands';
-import { refresh } from './edit/live';
+import { refresh } from './edit/reveal';
+import { forgetBlocks } from './edit/blocks';
 import { forgetFormulas } from './edit/widgets';
 import { createEditor, createState, editorEvents, setEditorMode, syncFocus } from './editor';
 import { normalize, restore } from './eol';
@@ -90,7 +91,11 @@ const tabBar = createTabBar(document.getElementById('tabs') as HTMLElement, {
   },
 });
 // Diagrams are drawn in the theme's colours, so they are drawn again when it changes.
-const theme = createTheme(boot.settings.theme, () => void showReading(false));
+const theme = createTheme(boot.settings.theme, () => {
+  forgetBlocks();
+  editor.dispatch({ effects: refresh.of(null) });
+  void showReading(false);
+});
 
 const isDirty = (tab: Tab) => !tab.state.doc.eq(tab.saved);
 const textOf = (tab: Tab) => tab.state.doc.toString();
@@ -574,6 +579,7 @@ if (inTauri) {
   await listen<string>('macros', (event) => {
     useMacros(event.payload);
     forgetFormulas();
+    forgetBlocks();
     editor.dispatch({ effects: refresh.of(null) });
     void showReading(false);
   });

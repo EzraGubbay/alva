@@ -49,8 +49,9 @@ export function linePrefix(state: EditorState, line: Line, tree: Tree = syntaxTr
     if (j >= text.length) break;
     const node = tree.resolveInner(at(j), 1);
     content = node;
-    if (node.name === 'QuoteMark' && node.from === at(j)) {
-      let to = node.to - line.from;
+    // Inside a block such as display math the parser does not mark the `>` of each line, so the text decides.
+    if (text[j] === '>' && depth(node, 'Blockquote') > prefix.quoteDepth) {
+      let to = j + 1;
       if (isSpace(text[to])) to++;
       prefix.hidden.push({ from: at(i), to: at(to) });
       prefix.quoteDepth++;

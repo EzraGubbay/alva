@@ -3,62 +3,15 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionCont
 import { indentLess, insertTab } from '@codemirror/commands';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { EditorSelection, EditorState, type Extension, Prec, StateEffect, StateField } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension, Prec, StateField } from '@codemirror/state';
 import { type DecorationSet, EditorView, keymap, showTooltip, type Tooltip, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { blockField, isReplaced } from './blocks';
 import { wrap } from './commands';
 import { buildDecorations } from './decorate';
 import { linePrefix } from './prefix';
+import { refresh, reveal, revealed, setDragging, setFocused } from './reveal';
 import { showFormula } from './widgets';
-
-/** Whether the editor has the keyboard. Without it, nothing shows as source. */
-export const setFocused = StateEffect.define<boolean>();
-const setDragging = StateEffect.define<boolean>();
-/** Asks for the decorations to be built again although the text did not change. */
-export const refresh = StateEffect.define<null>();
-
-interface Reveal {
-  focused: boolean;
-  /** The user has clicked or typed in this document: until then a file shows fully rendered. */
-  touched: boolean;
-  dragging: boolean;
-  /** The selection ends that show source. They hold still while the mouse is dragging. */
-  ends: readonly number[];
-}
-
-const selectionEnds = (state: EditorState) => state.selection.ranges.flatMap((range) => (range.empty ? [range.head] : [range.anchor, range.head]));
-
-const reveal = StateField.define<Reveal>({
-  create: () => ({ focused: false, touched: false, dragging: false, ends: [] }),
-  update(value, tr) {
-    let { focused, touched, dragging } = value;
-    let released = false;
-    for (const effect of tr.effects) {
-      if (effect.is(setFocused)) focused = effect.value;
-      if (effect.is(setDragging)) {
-        released = dragging && !effect.value;
-        dragging = effect.value;
-      }
-    }
-    if ((tr.docChanged || tr.selection) && tr.isUserEvent('select')) touched = true;
-    if (tr.docChanged && (tr.isUserEvent('input') || tr.isUserEvent('delete') || tr.isUserEvent('move'))) touched = true;
-    let ends = value.ends;
-    if (dragging && !released) {
-      if (tr.docChanged) ends = ends.map((end) => tr.changes.mapPos(end));
-    } else if (tr.docChanged || tr.selection || released || ends.length === 0) {
-      const next = selectionEnds(tr.state);
-      if (next.length !== ends.length || next.some((end, index) => end !== ends[index])) ends = next;
-    }
-    if (focused === value.focused && touched === value.touched && dragging === value.dragging && ends === value.ends) return value;
-    return { focused, touched, dragging, ends };
-  },
-});
-
-const NOTHING: readonly number[] = [];
-const revealed = (state: EditorState): readonly number[] => {
-  const value = state.field(reveal);
-  return value.focused && value.touched ? value.ends : NOTHING;
-};
 
 export interface EditHandlers {
   /** A link was ⌘-clicked. */
@@ -70,7 +23,8 @@ export interface EditHandlers {
 function build(view: EditorView): DecorationSet {
   const { state } = view;
   const tree = ensureSyntaxTree(state, view.viewport.to, 30) ?? syntaxTree(state);
-  return buildDecorations(state, tree, view.visibleRanges, revealed(state));
+  const blocks = state.field(blockField, false)?.deco;
+  return buildDecorations(state, tree, view.visibleRanges, revealed(state), blocks ? (pos) => isReplaced(blocks, pos) : undefined);
 }
 
 function linkAt(state: EditorState, pos: number): { href: string | null; wikilink: string | null } | null {
@@ -108,6 +62,7 @@ const live = (handlers: EditHandlers) =>
           update.viewportChanged ||
           syntaxTree(update.startState) !== syntaxTree(update.state) ||
           revealed(update.startState) !== revealed(update.state) ||
+          update.startState.field(blockField, false) !== update.state.field(blockField, false) ||
           update.transactions.some((tr) => tr.effects.some((effect) => effect.is(refresh)));
         if (again) this.decorations = build(update.view);
       }
@@ -342,6 +297,7 @@ export function typing(handlers: EditHandlers): Extension {
 export function editView(handlers: EditHandlers): Extension {
   return [
     reveal,
+    blockField,
     live(handlers),
     mathPanel,
     outOfPrefix,

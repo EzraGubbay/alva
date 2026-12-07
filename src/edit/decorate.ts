@@ -28,8 +28,21 @@ const WRAPPED: Record<string, [string, string]> = {
   WikiLink: ['cm-wikilink', 'WikiLinkMark'],
 };
 
-/** Blocks the Edit view shows as plain source for now. */
-const SOURCE_BLOCKS = new Set(['FencedCode', 'CodeBlock', 'MathBlock', 'FrontMatter', 'HTMLBlock', 'CommentBlock', 'Table', 'LinkReference']);
+/** Blocks that are edited as source, and the look of their lines. */
+const SOURCE_BLOCKS: Record<string, string> = {
+  FencedCode: 'cm-code-line',
+  CodeBlock: 'cm-code-line',
+  FrontMatter: 'cm-code-line cm-front',
+  MathBlock: 'cm-src',
+  HTMLBlock: 'cm-src',
+  CommentBlock: 'cm-src',
+  Table: 'cm-src',
+  LinkReference: 'cm-src',
+};
+
+/** The kinds of callout that borrow another kind's colours. */
+const CALLOUT_COLOUR: Record<string, string> = { proposition: 'theorem', warning: 'claim', tip: 'example', note: 'remark' };
+const CALLOUT = /^\[!([A-Za-z]+)\][+-]?/;
 
 /** HTML tags with a visible effect on the text between them. */
 const HTML_STYLE: Record<string, string> = {
@@ -56,12 +69,20 @@ function children(node: SyntaxNode, name: string): SyntaxNode[] {
  * The decorations for the lines in `ranges`. `ends` are the ends of the selection that reveal source; it is empty
  * while the editor has no focus.
  */
-export function buildDecorations(state: EditorState, tree: Tree, ranges: readonly Span[], ends: readonly number[]): DecorationSet {
+export function buildDecorations(
+  state: EditorState,
+  tree: Tree,
+  ranges: readonly Span[],
+  ends: readonly number[],
+  /** Lines inside a block that is showing its result get no decorations of their own. */
+  replaced: (lineFrom: number) => boolean = () => false,
+): DecorationSet {
   const out: Range<Decoration>[] = [];
   const doc = state.doc;
   const touches = (from: number, to: number) => ends.some((end) => end >= from && end <= to);
   const text = (from: number, to: number) => doc.sliceString(from, to);
   const lineClasses = new Map<number, string[]>();
+  const lineStyles = new Map<number, string>();
   const classLine = (pos: number, name: string) => {
     const from = doc.lineAt(pos).from;
     const list = lineClasses.get(from);
@@ -105,10 +126,52 @@ export function buildDecorations(state: EditorState, tree: Tree, ranges: readonl
           }
           return;
         }
-        if (SOURCE_BLOCKS.has(name)) {
+        const look = SOURCE_BLOCKS[name];
+        if (look !== undefined) {
           const last = Math.min(to, range.to);
-          for (let pos = Math.max(from, range.from); pos <= last; pos = doc.lineAt(pos).to + 1) classLine(pos, 'cm-src');
+          for (let pos = Math.max(from, range.from); pos <= last; pos = doc.lineAt(pos).to + 1) classLine(pos, look);
+          if (look.startsWith('cm-code-line')) {
+            // The block is a box: its first and last lines carry the top and bottom edges.
+            classLine(from, 'cm-code-first');
+            classLine(to, 'cm-code-last');
+          }
+          const marks = [...children(ref.node, 'CodeMark'), ...children(ref.node, 'MathMark'), ...children(ref.node, 'FrontMatterMark')];
+          const info = ref.node.getChild('CodeInfo');
+          if (name === 'FencedCode') {
+            // Fences show while the caret is in the block. Otherwise their lines are only the box's padding.
+            const shown = touches(from, to);
+            for (const mark of marks) {
+              if (mark.to - mark.from < 3 && doc.lineAt(mark.from).from !== mark.from) continue;
+              if (shown) add(grey, mark.from, mark.to);
+              else classLine(mark.from, 'cm-fence-hidden');
+            }
+            if (info && shown) add(grey, info.from, info.to);
+          } else {
+            for (const mark of marks) add(grey, mark.from, mark.to);
+          }
           return false;
+        }
+        if (name === 'Blockquote') {
+          const first = doc.lineAt(from);
+          const start = linePrefix(state, first, tree).end;
+          const found = CALLOUT.exec(text(start, first.to));
+          if (!found) return;
+          const kind = (found[1] as string).toLowerCase();
+          const colour = CALLOUT_COLOUR[kind] ?? kind;
+          for (let pos = from; pos <= to; pos = doc.lineAt(pos).to + 1) {
+            classLine(pos, 'cm-callout');
+            lineStyles.set(doc.lineAt(pos).from, `--callout-bg:var(--quire-term-${colour});--callout-ink:var(--quire-term-${colour}-ink)`);
+          }
+          classLine(from, 'cm-callout-first cm-callout-title');
+          classLine(to, 'cm-callout-last');
+          // The `[!kind]` marker shows while the caret touches it. Without a title, the kind's name stands in.
+          const markerTo = start + found[0].length;
+          let titleFrom = markerTo;
+          while (titleFrom < first.to && /[ \t]/.test(text(titleFrom, titleFrom + 1))) titleFrom++;
+          if (touches(start, markerTo)) add(grey, start, markerTo);
+          else if (titleFrom < first.to) add(hide, start, titleFrom);
+          else out.push(Decoration.replace({ widget: new TextWidget(kind[0]?.toUpperCase() + kind.slice(1)) }).range(start, first.to));
+          return;
         }
         if (name === 'HorizontalRule') {
           if (touches(from, to)) add(grey, from, to);
@@ -215,8 +278,9 @@ export function buildDecorations(state: EditorState, tree: Tree, ranges: readonl
     for (let pos = range.from; pos <= range.to; ) {
       const line = doc.lineAt(pos);
       pos = line.to + 1;
+      if (replaced(line.from)) continue;
       const classes = lineClasses.get(line.from) ?? [];
-      const source = classes.includes('cm-src');
+      const source = classes.some((name) => name.startsWith('cm-src') || name.startsWith('cm-code-line'));
       if (line.text.trim() === '') {
         if (!source) classes.push('cm-blank');
       }
@@ -230,6 +294,7 @@ export function buildDecorations(state: EditorState, tree: Tree, ranges: readonl
       }
       if (prefix.quoteDepth > 0) classes.push('cm-quote');
       const vars = [
+        lineStyles.get(line.from) ?? '',
         prefix.listDepth > 0 ? `--list:${prefix.listDepth}` : '',
         prefix.quoteDepth > 0 ? `--quote:${prefix.quoteDepth}` : '',
       ].filter(Boolean);

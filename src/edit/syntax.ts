@@ -57,10 +57,12 @@ function parseMathBlock(cx: BlockContext, line: Line): boolean {
   const marks = [cx.elt('MathMark', from, from + first.length)];
   let to = from + first.length;
   let closed = false;
-  while (cx.nextLine()) {
+  // Inside a quote or a list item the lines carry that structure in front; the block ends where it does.
+  // (`depth` is how much of that structure the line continues; the parser has it, its types do not.)
+  while (cx.nextLine() && (line as unknown as { depth: number }).depth >= cx.depth) {
     to = cx.lineStart + line.text.length;
-    if (line.text.trim() === close) {
-      const at = cx.lineStart + line.text.indexOf(close);
+    if (line.text.slice(line.pos).trim() === close) {
+      const at = cx.lineStart + line.text.indexOf(close, line.pos);
       marks.push(cx.elt('MathMark', at, at + close.length));
       closed = true;
       cx.nextLine();
