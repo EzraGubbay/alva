@@ -58,7 +58,8 @@ async function fill(el: HTMLElement, kind: BlockKind, source: string, done: () =
     const { renderDocument } = await import('../render/document');
     const rendered = await renderDocument(`\`\`\`algorithm\n${source}\n\`\`\``);
     el.innerHTML = sanitize(rendered.html);
-    if (rendered.hasMath) await typeset(el, () => true);
+    // Math inside an algorithm stays as TeX in the markup, so the document's own math flag misses it.
+    if (rendered.hasMath || /\$|\\\(/.test(source)) await typeset(el, () => true);
   }
   if (asked === generation) remember(key, el.innerHTML);
   done();

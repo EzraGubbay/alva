@@ -229,6 +229,7 @@
 .alva-edit .cm-block-math {
   text-align: center;
   overflow-x: auto;
+  overflow-y: hidden;
   padding: 12px 0;
 }
 .alva-edit .cm-block mjx-container[display="true"] {
@@ -441,4 +442,31 @@
 .cm-editor .cm-searchMatch-selected {
   background: var(--eg-accent);
   color: var(--eg-accent-ink);
+}
+
+/* A right-to-left line (Hebrew, Arabic) keeps its structure on the right. */
+.alva-edit .cm-line:dir(rtl):not(.cm-code-line) {
+  padding-left: 0;
+  padding-right: calc(var(--quote, 0) * 15px + var(--list, 0) * 1.7em);
+}
+.alva-edit .cm-line:dir(rtl) .cm-bullet {
+  margin-left: 0;
+  margin-right: -1.7em;
+  padding-right: 0;
+  padding-left: 0.5em;
+  text-align: left;
+}
+.alva-edit .cm-quote:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--eg-rule);
+}
+.alva-edit .cm-callout:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--callout-ink, var(--eg-rule));
+  padding-left: 14px;
+  border-radius: 0;
+}
+.alva-edit .cm-callout-first:dir(rtl) {
+  border-top-left-radius: var(--eg-radius-card);
+}
+.alva-edit .cm-callout-last:dir(rtl) {
+  border-bottom-left-radius: var(--eg-radius-card);
 }

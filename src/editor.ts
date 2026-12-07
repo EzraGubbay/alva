@@ -2,8 +2,8 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { commonmarkLanguage, markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, type ViewUpdate } from '@codemirror/view';
+import { Compartment, EditorState, type Extension, RangeSetBuilder } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { GFM } from '@lezer/markdown';
 import { languages } from '@codemirror/language-data';
@@ -78,6 +78,33 @@ const modes: Record<EditorMode, Extension> = {
     keymap.of([...markdownKeymap, indentWithTab]),
   ],
 };
+// A line with Hebrew or Arabic in it takes its direction from its first strong letter, as a paragraph does in Reading.
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdfd\ufe70-\ufefc]/;
+const autoDirection = Decoration.line({ attributes: { dir: 'auto' } });
+function directions(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = view.state.doc.lineAt(pos);
+      if (RTL.test(line.text)) builder.add(line.from, line.from, autoDirection);
+      pos = line.to + 1;
+    }
+  }
+  return builder.finish();
+}
+const lineDirection = ViewPlugin.fromClass(
+  class {
+    deco: DecorationSet;
+    constructor(view: EditorView) {
+      this.deco = directions(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) this.deco = directions(update.view);
+    }
+  },
+  { decorations: (plugin) => plugin.deco },
+);
+
 // The view is a part of the state that can be swapped, so switching keeps the text, the caret and the undo history.
 const mode = new Compartment();
 
@@ -90,6 +117,7 @@ const extensions = (initial: EditorMode): Extension[] => [
   EditorView.lineWrapping,
   // Hebrew lines read right to left while math and code stay left to right.
   EditorView.perLineTextDirection.of(true),
+  lineDirection,
   keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
   EditorView.updateListener.of((update) => editorEvents.onUpdate(update)),
   theme,

@@ -147,6 +147,13 @@ function startEdit(view: EditorView, dom: HTMLElement, cell: HTMLElement): void 
       return;
     }
     cell.innerHTML = shown;
+    // A cell entered before its contents were drawn was showing plain text: it gets the drawn contents now.
+    void renderCells(state.source).then(async (html) => {
+      if (live.get(dom) !== state || cell.isContentEditable) return;
+      cell.innerHTML = html[row]?.[column] ?? '';
+      if (/\$|\\\(|\\\[/.test(before)) await typeset(cell, () => live.get(dom) === state).catch(() => {});
+      view.requestMeasure();
+    });
     const to = target && cellAt(dom, target.row, target.column);
     if (to) startEdit(view, dom, to);
   };

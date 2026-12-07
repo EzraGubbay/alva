@@ -602,6 +602,23 @@ async function probeStep(name: string): Promise<void> {
   else if (verb === 'type') editor.dispatch({ ...editor.state.replaceSelection(decodeURIComponent(arg)), userEvent: 'input.type' });
   else if (verb === 'save' && active) await save(active);
   else if (verb === 'menu') onMenu(arg);
+  else if (verb === 'click' || verb === 'rightclick') {
+    // A stand-in for the mouse: `click:<selector>` or `click:<selector>@<n>` for the n-th match.
+    const [selector = '', nth = '0'] = decodeURIComponent(name.slice(verb.length + 1)).split('@');
+    const el = document.querySelectorAll<HTMLElement>(selector)[Number(nth)];
+    if (!el) throw new Error(`nothing matches ${selector}`);
+    const box = el.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    if (verb === 'rightclick') el.dispatchEvent(new MouseEvent('contextmenu', { ...at, button: 2 }));
+    else for (const type of ['mousedown', 'mouseup', 'click']) el.dispatchEvent(new MouseEvent(type, at));
+  } else if (verb === 'key') {
+    const [key = '', ...mods] = arg.split('+').reverse();
+    const target = document.activeElement ?? document.body;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, shiftKey: mods.includes('shift'), metaKey: mods.includes('cmd') }));
+  } else if (verb === 'input') {
+    // Types into whatever has the keyboard: a table cell or a find field.
+    document.execCommand('insertText', false, decodeURIComponent(arg));
+  }
   else if (verb === 'bottom') {
     const el = readingHost.hidden ? editor.scrollDOM : readingHost;
     el.scrollTop = el.scrollHeight;
