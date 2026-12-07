@@ -168,7 +168,9 @@ function tellUser(text: string) {
   renderNotice();
 }
 
-const watch = () => void call('set_watched', { paths: tabs.flatMap((tab) => (tab.path ? [tab.path] : [])) }).catch(() => {});
+/** Tells Rust which files are open and which is showing: it watches them, and opens them again next time. */
+const watch = () =>
+  void call('set_watched', { paths: tabs.flatMap((tab) => (tab.path ? [tab.path] : [])), active: active?.path ?? null }).catch(() => {});
 
 /** Remembers where the active tab's views are scrolled to, before something else is shown. */
 function keepScroll() {
@@ -219,6 +221,7 @@ async function activate(tab: Tab | null): Promise<void> {
   active = tab;
   renderTabs();
   renderNotice();
+  watch();
   if (!tab) return;
   editor.setState(tab.state);
   if (tab.mode === 'reading') await showReading(true);
@@ -282,6 +285,7 @@ async function openFiles(payload: OpenPayload): Promise<void> {
     }
   }
   if (blank && focus && focus !== blank) tabs = tabs.filter((tab) => tab !== blank);
+  if (payload.active) focus = tabs.find((tab) => tab.path === payload.active) ?? focus;
   if (tabs.length === 0) focus = newTab(null);
   watch();
   if (focus === active && focus) {

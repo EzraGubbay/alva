@@ -20,6 +20,8 @@ export interface OpenPayload {
   files: DocumentFile[];
   errors: string[];
   bench: { scenario: BenchScenario; steps?: string | null } | null;
+  /** The file to show when several arrive at once. Without it, the last one is shown. */
+  active?: string | null;
 }
 
 export interface Settings {
@@ -56,6 +58,7 @@ export function readPayload(value: unknown): OpenPayload {
     files: files.map((file) => ({ ...file, bom: file.bom === true, readOnly: file.readOnly === true, modified: Number(file.modified) || 0 })),
     errors,
     bench: bench as OpenPayload['bench'],
+    active: typeof value.active === 'string' ? value.active : null,
   };
 }
 

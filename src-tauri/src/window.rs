@@ -86,6 +86,7 @@ mod tests {
                 files: vec![Document { path: "/a/b.md".into(), text: text.into(), bom: false, read_only: false, modified: 1.0 }],
                 errors: vec![],
                 bench: None,
+                active: None,
             },
             settings: Settings { theme, ..Settings::default() },
             macros: String::new(),

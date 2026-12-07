@@ -33,11 +33,15 @@ pub struct Settings {
     pub text_scale: f64,
     /// Recently opened files, newest first.
     pub recent: Vec<String>,
+    /// The files that were open in tabs, to open again at the next start.
+    pub session: Vec<String>,
+    /// The one of them that was showing.
+    pub session_active: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeSetting::System, text_scale: 1.0, recent: Vec::new() }
+        Self { theme: ThemeSetting::System, text_scale: 1.0, recent: Vec::new(), session: Vec::new(), session_active: None }
     }
 }
 
@@ -117,7 +121,13 @@ mod tests {
     #[test]
     fn settings_survive_a_save() {
         let dir = scratch("save");
-        let mut settings = Settings { theme: ThemeSetting::Light, text_scale: 1.25, recent: vec![] };
+        let mut settings = Settings {
+            theme: ThemeSetting::Light,
+            text_scale: 1.25,
+            session: vec![String::from("/a.md")],
+            session_active: Some(String::from("/a.md")),
+            ..Settings::default()
+        };
         settings.remember("/a.md");
         settings.remember("/b.md");
         settings.remember("/a.md");

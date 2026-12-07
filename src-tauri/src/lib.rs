@@ -49,6 +49,8 @@ struct Shell {
     quitting: AtomicBool,
     /// The files each window has open, watched for changes made by other programs.
     watched: Mutex<HashMap<String, Vec<String>>>,
+    /// The file each window is showing.
+    showing: Mutex<HashMap<String, Option<String>>>,
     /// The version of each watched file that its windows already know about.
     seen: Mutex<HashMap<String, (f64, u64)>>,
 }
@@ -64,6 +66,7 @@ impl Shell {
             launched: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             watched: Mutex::default(),
+            showing: Mutex::default(),
             seen: Mutex::default(),
         }
     }
@@ -379,13 +382,51 @@ fn cancel_quit(shell: State<'_, Shell>) {
 }
 
 #[tauri::command]
-fn set_watched(window: WebviewWindow, shell: State<'_, Shell>, paths: Vec<String>) {
+fn set_watched(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, paths: Vec<String>, active: Option<String>) {
     for path in &paths {
         if !lock(&shell.seen).contains_key(path) {
             shell.note_version(path);
         }
     }
     lock(&shell.watched).insert(window.label().to_owned(), paths);
+    lock(&shell.showing).insert(window.label().to_owned(), active);
+    save_session(&app);
+}
+
+/// Remembers the open tabs of every window, front window last, for the next start.
+fn save_session(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    // A benchmark run must not change what the app opens next time, and quitting closes nothing.
+    if bench(app).is_some() || shell.quitting.load(Ordering::Relaxed) {
+        return;
+    }
+    let order = lock(&shell.focus).clone();
+    let watched = lock(&shell.watched);
+    let mut session: Vec<String> = Vec::new();
+    for path in order.iter().filter_map(|label| watched.get(label)).flatten() {
+        if !session.contains(path) {
+            session.push(path.clone());
+        }
+    }
+    let active = order.last().and_then(|label| lock(&shell.showing).get(label).cloned()).flatten();
+    drop(watched);
+    let mut settings = lock(&shell.settings);
+    if settings.session != session || settings.session_active != active {
+        settings.session = session;
+        settings.session_active = active;
+        let _ = settings.save(&shell.config_dir);
+    }
+}
+
+/// The tabs of the last run that still exist, to open at the start of this one.
+fn last_session(app: &AppHandle) -> (Vec<PathBuf>, Option<String>) {
+    if bench(app).is_some() {
+        return (Vec::new(), None);
+    }
+    let shell = app.state::<Shell>();
+    let settings = lock(&shell.settings);
+    let paths = settings.session.iter().map(PathBuf::from).filter(|path| path.is_file()).collect();
+    (paths, settings.session_active.clone())
 }
 
 #[tauri::command]
@@ -416,6 +457,8 @@ fn window_gone(app: &AppHandle, label: &str) {
     lock(&shell.inboxes).remove(label);
     lock(&shell.focus).retain(|known| known != label);
     lock(&shell.watched).remove(label);
+    lock(&shell.showing).remove(label);
+    save_session(app);
     let others = app.webview_windows().keys().any(|known| known != label);
     if shell.quitting.load(Ordering::Relaxed) && !others {
         app.exit(0);
@@ -470,7 +513,17 @@ pub fn run(t_main: f64) {
                 bench.mark_open();
             }
             let paths = open::markdown_paths(&urls);
-            if !paths.is_empty() {
+            let starting = !app.state::<Shell>().launched.load(Ordering::Relaxed) && front_window(app).is_none();
+            if !paths.is_empty() && starting {
+                // A file opened by starting the app goes on top of the tabs from last time.
+                let (mut all, _) = last_session(app);
+                all.retain(|known| !paths.contains(known));
+                all.extend(paths.iter().cloned());
+                let payload = open::load(&all);
+                let opened: Vec<String> = payload.files.iter().rev().take(paths.len()).map(|file| file.path.clone()).collect();
+                deliver(app, payload);
+                remember(app, &opened);
+            } else if !paths.is_empty() {
                 open_paths(app, &paths);
             } else if front_window(app).is_none() {
                 deliver(app, OpenPayload::default());
@@ -481,7 +534,12 @@ pub fn run(t_main: f64) {
         RunEvent::MainEventsCleared => {
             let shell = app.state::<Shell>();
             if !shell.launched.swap(true, Ordering::Relaxed) && app.webview_windows().is_empty() {
-                deliver(app, OpenPayload::default());
+                let (paths, active) = last_session(app);
+                let mut payload = open::load(&paths);
+                // A file that has gone since is simply not there any more.
+                payload.errors.clear();
+                payload.active = active;
+                deliver(app, payload);
             }
         }
         // Clicking the Dock icon: a new window when there is none, otherwise bring the front one back.

@@ -26,6 +26,8 @@ pub struct OpenPayload {
     pub files: Vec<Document>,
     pub errors: Vec<String>,
     pub bench: Option<BenchInfo>,
+    /// The file to show when several are opened at once. Without it, the last one is shown.
+    pub active: Option<String>,
 }
 
 /// What a new window's page starts with, so its first paint needs nothing more from Rust.

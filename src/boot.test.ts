@@ -29,6 +29,7 @@ describe('readBoot', () => {
         files: [],
         errors: [],
         bench: null,
+        active: null,
         settings: { theme: 'system', textScale: 1 },
         macros: null,
         macrosPath: null,
