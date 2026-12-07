@@ -274,3 +274,171 @@
   background: var(--eg-accent);
   color: var(--eg-accent-ink);
 }
+
+/* Tables, edited one cell at a time. */
+.alva-edit .cm-block-table {
+  padding: 6px 0;
+  cursor: default;
+  overflow-x: auto;
+}
+.alva-edit .cm-block-table th,
+.alva-edit .cm-block-table td {
+  min-width: 48px;
+  height: 1.6em;
+  cursor: text;
+}
+.alva-edit .cm-cell-editing {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--eg-accent);
+  font-family: var(--eg-font-mono);
+  font-size: 0.86em;
+  white-space: pre-wrap;
+}
+
+.alva-edit .cm-image {
+  max-width: 100%;
+  height: auto;
+  vertical-align: bottom;
+  border-radius: 2px;
+}
+.alva-edit .cm-image-selected {
+  box-shadow: 0 0 0 2px var(--eg-bg), 0 0 0 4px var(--eg-accent);
+}
+.cm-image-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  width: 300px;
+}
+
+/* Small menus and the find bars: floating panels in the app's own type. */
+.alva-menu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--eg-surface);
+  border: 1px solid var(--eg-rule);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+}
+.alva-menu button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--eg-text);
+  font: 400 13px var(--eg-font-ui);
+  text-align: left;
+}
+.alva-menu button:hover:not(:disabled) {
+  background: var(--eg-accent);
+  color: var(--eg-accent-ink);
+}
+.alva-menu button:disabled {
+  color: var(--eg-muted);
+}
+
+.cm-image-panel input,
+.alva-find input,
+.cm-panels .cm-search input.cm-textfield {
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--eg-rule);
+  border-radius: var(--eg-radius-control, 6px);
+  background: var(--eg-bg);
+  color: var(--eg-text);
+  font: 400 13px var(--eg-font-ui);
+  outline: none;
+}
+.cm-image-panel input:focus,
+.alva-find input:focus,
+.cm-panels .cm-search input.cm-textfield:focus {
+  border-color: var(--eg-accent);
+}
+
+.alva-find {
+  position: absolute;
+  top: 48px;
+  right: 20px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--eg-surface);
+  border: 1px solid var(--eg-rule);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+  font: 400 12.5px var(--eg-font-ui);
+  color: var(--eg-text-2);
+}
+.alva-find[hidden] {
+  display: none;
+}
+.alva-find button,
+.cm-panels .cm-search button {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--eg-rule);
+  border-radius: var(--eg-radius-control, 6px);
+  background: var(--eg-surface);
+  background-image: none;
+  color: var(--eg-text);
+  font: 500 13px var(--eg-font-ui);
+}
+.alva-find button:hover,
+.cm-panels .cm-search button:hover {
+  background: var(--eg-surface-2);
+}
+::highlight(alva-find) {
+  background: var(--quire-mark);
+}
+::highlight(alva-find-current) {
+  background: var(--eg-accent);
+  color: var(--eg-accent-ink);
+}
+
+.cm-editor .cm-panels {
+  background: var(--eg-surface);
+  color: var(--eg-text-2);
+  border-bottom: 1px solid var(--eg-rule);
+  font: 400 12.5px var(--eg-font-ui);
+}
+.cm-editor .cm-panels .cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 34px 6px 12px;
+}
+.cm-editor .cm-panels .cm-search br {
+  display: none;
+}
+.cm-editor .cm-panels .cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.cm-editor .cm-panels .cm-search input[type="checkbox"] {
+  accent-color: var(--eg-accent);
+}
+.cm-editor .cm-panels .cm-search button[name="close"] {
+  border: 0;
+  background: none;
+  color: var(--eg-muted);
+  font-size: 18px;
+}
+.cm-editor .cm-searchMatch {
+  background: var(--quire-mark);
+}
+.cm-editor .cm-searchMatch-selected {
+  background: var(--eg-accent);
+  color: var(--eg-accent-ink);
+}

@@ -13,8 +13,9 @@ function blocks(doc: string, caret?: number): string[] {
   const out: string[] = [];
   const cursor = state.field(blockField).deco.iter();
   for (; cursor.value; cursor.next()) {
-    const widget = cursor.value.spec.widget as { kind: string; source: string; preview: boolean };
-    out.push(`${widget.preview ? '+' : '='}${widget.kind}:${widget.source}@${cursor.from}-${cursor.to}`);
+    const widget = cursor.value.spec.widget as { kind?: string; source: string; preview?: boolean };
+    if (!widget.kind) out.push(`=table:${widget.source}@${cursor.from}-${cursor.to}`);
+    else out.push(`${widget.preview ? '+' : '='}${widget.kind}:${widget.source}@${cursor.from}-${cursor.to}`);
   }
   return out;
 }
@@ -48,6 +49,11 @@ describe('blocks shown as their result', () => {
   it('a block inside a quote or a list loses the marks in front of its lines', () => {
     expect(blocks('> $$\n> x\n> $$')).toEqual(['=math:x@2-13']);
     expect(blocks('- item\n\n  $$\n  y\n  $$')).toEqual(['=math:y@10-21']);
+  });
+  it('a table is always drawn, also with the caret next to it', () => {
+    const doc = '| a | b |\n|---|---|\n| 1 | 2 |';
+    expect(blocks(`x\n\n${doc}`)).toEqual([`=table:${doc}@3-${3 + doc.length}`]);
+    expect(blocks(`x\n\n${doc}`, 3)).toEqual([`=table:${doc}@3-${3 + doc.length}`]);
   });
   it('an unfinished or empty block stays as source', () => {
     expect(blocks('$$\nx = 1')).toEqual([]);

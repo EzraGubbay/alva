@@ -8,6 +8,7 @@ import { typeset } from '../math';
 import { drawDiagrams } from '../mermaid';
 import { sanitize } from '../render/sanitize';
 import { linePrefix } from './prefix';
+import { TableWidget } from './table-widget';
 import { refresh, revealed } from './reveal';
 import { showFormula } from './widgets';
 
@@ -131,6 +132,12 @@ function compute(state: EditorState): Blocks {
   syntaxTree(state).iterate({
     enter(ref) {
       if (CONTAINERS.has(ref.name)) return true;
+      if (ref.name === 'Table') {
+        // A table never shows its pipes. One inside a quote or a list is left as source.
+        const lines = state.doc.lineAt(ref.from).from === ref.from && state.doc.lineAt(ref.to).to === ref.to;
+        if (lines) out.push(Decoration.replace({ widget: new TableWidget(state.sliceDoc(ref.from, ref.to)), block: true }).range(ref.from, ref.to));
+        return false;
+      }
       const kind = kindOf(state, ref.node);
       if (!kind) return false;
       const { from, to } = ref;

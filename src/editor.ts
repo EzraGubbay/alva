@@ -1,6 +1,7 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { commonmarkLanguage, markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, type ViewUpdate } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
@@ -8,6 +9,7 @@ import { GFM } from '@lezer/markdown';
 import { languages } from '@codemirror/language-data';
 import { editView, typing } from './edit/live';
 import { setFocused } from './edit/reveal';
+import { images } from './edit/widgets';
 import { alvaMarkdown } from './edit/syntax';
 
 /** The two views that are this editor: Edit renders as you type, Raw shows the file as it is. */
@@ -19,6 +21,8 @@ export const editorEvents = {
   onUpdate: (_update: ViewUpdate) => {},
   onFollow: (_link: { href: string | null; wikilink: string | null }) => {},
   texNames: (): string[] => [],
+  /** An image a document shows, as an address the page may load. */
+  loadImage: (_src: string): Promise<string> => Promise.reject(new Error('no loader')),
 };
 
 /** Markdown as Quire reads it: CommonMark, GitHub's additions, math, ==highlight==, [[wiki links]] and front matter. */
@@ -58,6 +62,8 @@ const codeColours = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--eg-muted)', fontStyle: 'italic' },
 ]);
 
+images.load = (src) => editorEvents.loadImage(src);
+
 const handlers = {
   follow: (link: { href: string | null; wikilink: string | null }) => editorEvents.onFollow(link),
   texNames: () => editorEvents.texNames(),
@@ -80,10 +86,11 @@ const extensions = (initial: EditorMode): Extension[] => [
   language,
   mode.of(modes[initial]),
   typing(handlers),
+  search({ top: true }),
   EditorView.lineWrapping,
   // Hebrew lines read right to left while math and code stay left to right.
   EditorView.perLineTextDirection.of(true),
-  keymap.of([...defaultKeymap, ...historyKeymap]),
+  keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
   EditorView.updateListener.of((update) => editorEvents.onUpdate(update)),
   theme,
 ];

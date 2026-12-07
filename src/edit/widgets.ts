@@ -1,4 +1,5 @@
 // What the Edit view draws in place of source text.
+import { syntaxTree } from '@codemirror/language';
 import { type EditorView, WidgetType } from '@codemirror/view';
 import { typesetFormula } from '../math';
 
@@ -83,6 +84,45 @@ export class TextWidget extends WidgetType {
   }
   override ignoreEvent() {
     return false;
+  }
+}
+
+/** How an image a document shows gets loaded. The app fills this in: local files are read through Rust. */
+export const images = { load: (_src: string): Promise<string> => Promise.reject(new Error('no loader')) };
+
+export class ImageWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly alt: string,
+    readonly selected: boolean,
+  ) {
+    super();
+  }
+  override eq(other: ImageWidget) {
+    return other.src === this.src && other.alt === this.alt && other.selected === this.selected;
+  }
+  toDOM(view: EditorView) {
+    const img = document.createElement('img');
+    img.className = this.selected ? 'cm-image cm-image-selected' : 'cm-image';
+    img.alt = this.alt;
+    img.draggable = false;
+    img.addEventListener('load', () => view.requestMeasure());
+    if (/^(?:https?:|data:image\/)/i.test(this.src)) img.src = this.src;
+    else if (!/^[a-z][a-z0-9+.-]*:/i.test(this.src)) images.load(this.src).then((data) => (img.src = data), () => {});
+    // A click selects the image; it never turns into source.
+    img.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      let node = syntaxTree(view.state).resolveInner(view.posAtDOM(img), 1);
+      while (node.name !== 'Image' && node.parent) node = node.parent;
+      if (node.name !== 'Image') return;
+      view.dispatch({ selection: { anchor: node.from, head: node.to }, userEvent: 'select.pointer' });
+      view.focus();
+    });
+    return img;
+  }
+  override ignoreEvent() {
+    return true;
   }
 }
 

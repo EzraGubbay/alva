@@ -1,4 +1,5 @@
 // When source shows: the selection ends that reveal it, and whether the editor has the keyboard at all.
+import { searchPanelOpen } from '@codemirror/search';
 import { type EditorState, StateEffect, StateField } from '@codemirror/state';
 
 /** Whether the editor has the keyboard. Without it, nothing shows as source. */
@@ -47,6 +48,7 @@ export const reveal = StateField.define<Reveal>({
 const NOTHING: readonly number[] = [];
 export const revealed = (state: EditorState): readonly number[] => {
   const value = state.field(reveal);
-  return value.focused && value.touched ? value.ends : NOTHING;
+  // While the find panel is open it has the keyboard, and a match inside hidden source has to show that source.
+  return (value.focused || searchPanelOpen(state)) && value.touched ? value.ends : NOTHING;
 };
 

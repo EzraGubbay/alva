@@ -3,7 +3,7 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionCont
 import { indentLess, insertTab } from '@codemirror/commands';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { EditorSelection, EditorState, type Extension, Prec, StateField } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension, Prec, RangeSet, type RangeValue, StateField } from '@codemirror/state';
 import { type DecorationSet, EditorView, keymap, showTooltip, type Tooltip, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { blockField, isReplaced } from './blocks';
@@ -44,12 +44,30 @@ function linkAt(state: EditorState, pos: number): { href: string | null; wikilin
   return null;
 }
 
+/** The decorations the caret steps over as one thing. */
+function atomicIn(set: DecorationSet): RangeSet<RangeValue> {
+  const out = [];
+  for (const cursor = set.iter(); cursor.value; cursor.next()) {
+    if (cursor.value.spec.atomic) out.push(cursor.value.range(cursor.from, cursor.to));
+  }
+  return RangeSet.of<RangeValue>(out);
+}
+
 const live = (handlers: EditHandlers) =>
   ViewPlugin.fromClass(
     class {
-      decorations: DecorationSet;
+      private set: DecorationSet;
+      atomic: RangeSet<RangeValue>;
       constructor(view: EditorView) {
-        this.decorations = build(view);
+        this.set = build(view);
+        this.atomic = atomicIn(this.set);
+      }
+      get decorations() {
+        return this.set;
+      }
+      set decorations(set: DecorationSet) {
+        this.set = set;
+        this.atomic = atomicIn(set);
       }
       update(update: ViewUpdate) {
         // Nothing may move under an input method while it is composing a character.
@@ -69,6 +87,7 @@ const live = (handlers: EditHandlers) =>
     },
     {
       decorations: (plugin) => plugin.decorations,
+      provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? RangeSet.empty),
       eventHandlers: {
         mousedown(event, view) {
           if (event.button !== 0) return false;
@@ -258,6 +277,57 @@ const mathPanel = StateField.define<{ from: number; tooltip: Tooltip } | null>({
   provide: (field) => showTooltip.from(field, (value) => value?.tooltip ?? null),
 });
 
+/** With an image selected, a small panel shows its path and its alt text, and both can be changed there. */
+const imagePanel = StateField.define<{ from: number; to: number; tooltip: Tooltip } | null>({
+  create: () => null,
+  update(value, tr) {
+    const { from, to, empty } = tr.state.selection.main;
+    if (empty) return null;
+    let node: SyntaxNode | null = syntaxTree(tr.state).resolveInner(from, 1);
+    while (node && node.name !== 'Image') node = node.parent;
+    if (!node || node.from !== from || node.to !== to || !node.getChild('URL')) return null;
+    if (value && value.from === from && value.to === to && !tr.docChanged) return value;
+    const image = node;
+    const tooltip: Tooltip = {
+      pos: from,
+      end: to,
+      above: false,
+      create(view) {
+        const dom = document.createElement('div');
+        dom.className = 'cm-image-panel';
+        const url = image.getChild('URL') as SyntaxNode;
+        const marks = image.getChildren('LinkMark');
+        const title = image.getChild('LinkTitle');
+        const read = (a: number, b: number) => view.state.sliceDoc(a, b);
+        const field = (label: string, value: string) => {
+          const input = Object.assign(document.createElement('input'), { type: 'text', value, spellcheck: false });
+          input.setAttribute('aria-label', label);
+          input.placeholder = label;
+          dom.append(input);
+          return input;
+        };
+        const path = field('Path', read(url.from, url.to));
+        const alt = field('Alt text', read((marks[0] as SyntaxNode).to, (marks[1] as SyntaxNode).from));
+        const commit = () => {
+          const next = `![${alt.value.replace(/[[\]]/g, '')}](${path.value.trim()}${title ? ` ${read(title.from, title.to)}` : ''})`;
+          if (next === read(from, to)) return;
+          view.dispatch({ changes: { from, to, insert: next }, selection: { anchor: from, head: from + next.length }, userEvent: 'input.image' });
+        };
+        for (const input of [path, alt]) {
+          input.addEventListener('change', commit);
+          input.addEventListener('keydown', (event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter' || event.key === 'Escape') view.focus();
+          });
+        }
+        return { dom };
+      },
+    };
+    return { from, to, tooltip };
+  },
+  provide: (field) => showTooltip.from(field, (value) => value?.tooltip ?? null),
+});
+
 function completions(handlers: EditHandlers) {
   return (context: CompletionContext): CompletionResult | null => {
     const macro = context.matchBefore(/\\([A-Za-z]*)$/);
@@ -300,6 +370,7 @@ export function editView(handlers: EditHandlers): Extension {
     blockField,
     live(handlers),
     mathPanel,
+    imagePanel,
     outOfPrefix,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
     EditorView.editorAttributes.of({ class: 'alva-edit' }),

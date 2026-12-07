@@ -7,7 +7,7 @@ import { Decoration, type DecorationSet } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { termKindOf } from '../render/term-labels';
 import { linePrefix, type Span } from './prefix';
-import { BulletWidget, CheckboxWidget, MathWidget, RuleWidget, TextWidget } from './widgets';
+import { BulletWidget, CheckboxWidget, ImageWidget, MathWidget, RuleWidget, TextWidget } from './widgets';
 
 const hide = Decoration.replace({});
 const grey = Decoration.mark({ class: 'cm-mark' });
@@ -217,7 +217,17 @@ export function buildDecorations(
           marker(shown, close.from, to);
           return;
         }
-        if (name === 'Image') return false;
+        if (name === 'Image') {
+          const node = ref.node;
+          const url = node.getChild('URL');
+          const [open, close] = children(node, 'LinkMark');
+          // An image by reference has no address here, and stays as it is written.
+          if (!url || !open || !close) return false;
+          const src = text(url.from, url.to).replace(/^<|>$/g, '');
+          const widget = new ImageWidget(src, text(open.to, close.from), ends.length === 2 && ends.includes(from) && ends.includes(to));
+          out.push(Decoration.replace({ widget, atomic: true }).range(from, to));
+          return false;
+        }
         if (name === 'URL') {
           const parent = ref.node.parent?.name;
           if (parent === 'Link' || parent === 'Image') return false;

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { language } from '../editor';
 import { buildDecorations } from './decorate';
 import { linePrefix } from './prefix';
-import { BulletWidget, CheckboxWidget, MathWidget, RuleWidget, TextWidget } from './widgets';
+import { BulletWidget, CheckboxWidget, ImageWidget, MathWidget, RuleWidget, TextWidget } from './widgets';
 
 function build(doc: string, ...ends: number[]) {
   const state = EditorState.create({ doc, extensions: [language] });
@@ -20,6 +20,7 @@ function describeWidget(deco: Decoration): string {
   if (widget instanceof CheckboxWidget) return widget.checked ? '☑ ' : '☐ ';
   if (widget instanceof MathWidget) return `⟦${widget.display ? 'D:' : ''}${widget.tex}⟧`;
   if (widget instanceof RuleWidget) return '⎯';
+  if (widget instanceof ImageWidget) return `⟦img:${widget.src}|${widget.alt}${widget.selected ? '|selected' : ''}⟧`;
   if (widget instanceof TextWidget) return widget.text;
   return '';
 }
@@ -137,6 +138,13 @@ describe('inline elements', () => {
     expect(seen('a $x^2$ b \\(y\\) c $$z$$')).toBe('a ⟦x^2⟧ b ⟦y⟧ c ⟦D:z⟧');
     expect(seen('a $x^2$ b', 4)).toBe('a $x^2$ b');
     expect(classesAt('a $x^2$ b', 4, 4)).toEqual(['cm-math-source']);
+  });
+  it('an image never becomes source', () => {
+    const doc = 'a ![alt text](pic.png "t") b';
+    expect(seen(doc)).toBe('a ⟦img:pic.png|alt text⟧ b');
+    expect(seen(doc, 5)).toBe('a ⟦img:pic.png|alt text⟧ b');
+    expect(seen(doc, 2, 26)).toBe('a ⟦img:pic.png|alt text|selected⟧ b');
+    expect(seen('![alt][ref]')).toBe('![alt][ref]');
   });
   it('escapes and entities show the character', () => {
     expect(seen('a \\* b &amp; c')).toBe('a * b & c');

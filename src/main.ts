@@ -22,6 +22,8 @@ import { epochNow } from './paint';
 import { renderer } from './render/client';
 import { createTabBar } from './tabbar';
 import { createTheme, type ThemeSetting } from './theme';
+import { findNext, findPrevious, openSearchPanel } from '@codemirror/search';
+import { createReadingFind } from './views/find';
 import { createReadingView } from './views/reading';
 
 declare global {
@@ -78,7 +80,9 @@ const reading = createReadingView(readingHost, (target) => void follow(target), 
   (root, rendered, current) => (rendered.hasMath ? typeset(root, current) : undefined),
   (root, rendered, current) => (rendered.hasMermaid ? drawDiagrams(root, current) : undefined),
   loadImages,
+  () => readingFind.refresh(),
 ]);
+const readingFind = createReadingFind(readingHost, () => readingHost.querySelector<HTMLElement>('.reading-body'));
 const tabBar = createTabBar(document.getElementById('tabs') as HTMLElement, {
   select: (id) => void activate(tabs.find((tab) => tab.id === id) ?? null),
   close: (id) => void closeTab(tabs.find((tab) => tab.id === id) ?? null),
@@ -231,6 +235,7 @@ async function setMode(mode: Mode): Promise<void> {
   const range = scroller.scrollHeight - scroller.clientHeight;
   const fraction = range > 0 ? scroller.scrollTop / range : 0;
   tab.mode = mode;
+  if (mode !== 'reading') readingFind.close();
   if (mode !== 'reading') {
     // Between Edit and Raw the editor keeps its own place: the same line stays at the top.
     showEditor(tab, false);
@@ -477,6 +482,16 @@ function onMenu(id: string) {
   if (id === 'text-reset') return changeTextScale(1);
   if (!tab) return;
   const editing = tab.mode !== 'reading';
+  if (id === 'find' || id === 'replace') {
+    if (!editing) return readingFind.open();
+    openSearchPanel(editor);
+    if (id === 'replace') document.querySelector<HTMLInputElement>('.cm-search [name="replace"]')?.focus();
+    return;
+  }
+  if (id === 'find-next' || id === 'find-previous') {
+    if (!editing) return readingFind.next(id === 'find-next' ? 1 : -1);
+    return void (id === 'find-next' ? findNext(editor) : findPrevious(editor));
+  }
   if (id === 'undo') return void (editing && undo(editor));
   if (id === 'redo') return void (editing && redo(editor));
   if (id.startsWith('fmt-') || id.startsWith('label-')) return void (editing && !tab.readOnly && format(editor, id));
@@ -497,6 +512,20 @@ editorEvents.onUpdate = (update) => {
 };
 
 editorEvents.onFollow = (link) => void follow(classifyLink(link));
+// Local images are read through Rust once and kept, by document and address.
+const imageData = new Map<string, Promise<string>>();
+editorEvents.loadImage = (src) => {
+  const document_ = active?.path;
+  if (!document_) return Promise.reject(new Error('the document has no folder yet'));
+  const key = `${document_}\n${src}`;
+  let data = imageData.get(key);
+  if (!data) {
+    data = call<string>('read_image', { document: document_, src });
+    imageData.set(key, data);
+    data.catch(() => imageData.delete(key));
+  }
+  return data;
+};
 editorEvents.texNames = () => [...new Set([...macroNames, ...COMMON_TEX])];
 
 window.addEventListener('keydown', (event) => {
