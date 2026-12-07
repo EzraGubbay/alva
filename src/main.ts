@@ -555,10 +555,16 @@ async function measure(payload: OpenPayload, via: Via, began: number, shown: Pro
   }
   await shown;
   if (scenario === 'probe') return runProbe(steps, probeStep);
-  // The editing scenarios measure the editor, so it has to be the view on screen.
-  await setMode('raw');
-  if (scenario === 'switch') void runSwitch(editor, text);
-  else void runTyping(editor);
+  if (scenario === 'typing') return void runTyping(editor);
+  // Switching is measured between two real tabs: the file, and the same text in another order.
+  const first = active;
+  const lines = text.split('\n');
+  const half = Math.floor(lines.length / 2);
+  const second = newTab(null);
+  second.state = createState([...lines.slice(half), ...lines.slice(0, half)].join('\n'));
+  second.saved = second.state.doc;
+  renderTabs();
+  void runSwitch((index) => activate(index === 0 ? first : second));
 }
 
 /** What a probe can ask the app to do before it reports what is on screen. */

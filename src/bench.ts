@@ -1,7 +1,6 @@
 // Benchmark and probe reporting. Nothing here runs unless the app was started in benchmark mode.
 import { invoke } from '@tauri-apps/api/core';
 import type { EditorView } from '@codemirror/view';
-import { showDocument } from './editor';
 import { afterNextPaint, epochNow } from './paint';
 
 export type Via = 'boot' | 'queue' | 'event';
@@ -72,18 +71,15 @@ export async function reportOpen(via: Via, start: number, mounted: number, text:
   });
 }
 
-/** Stand-in for switching tabs: swaps the editor between two documents of the same size and times each swap. */
-export async function runSwitch(view: EditorView, text: string): Promise<void> {
-  const lines = text.split('\n');
-  const half = Math.floor(lines.length / 2);
-  const other = [...lines.slice(half), ...lines.slice(0, half)].join('\n');
+/** Switches between two tabs holding documents of the same size and times each switch until its frame is painted. */
+export async function runSwitch(swap: (index: number) => Promise<void>): Promise<void> {
   await document.fonts.load(PROSE_FONT);
   await afterNextPaint();
   await sleep(500);
   const samples: number[] = [];
   for (let i = 0; i < 20; i++) {
     const began = performance.now();
-    showDocument(view, i % 2 === 0 ? other : text);
+    await swap(i % 2 === 0 ? 1 : 0);
     await afterNextPaint();
     samples.push(performance.now() - began);
     await sleep(50);

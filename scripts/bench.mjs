@@ -25,7 +25,7 @@ const LIMITS = {
   warm: { label: 'Open a file, app running with a window', unit: 'ms', target: 100, limit: 150 },
   // A new web view has to be created here, so this case has its own, looser limits.
   'warm-nowindow': { label: 'Open a file, app running without a window', unit: 'ms', target: 220, limit: 300 },
-  switch: { label: 'Switch document (stand-in for a tab switch)', unit: 'ms', target: 30, limit: 50 },
+  switch: { label: 'Switch tab', unit: 'ms', target: 30, limit: 50 },
   typing: { label: 'Keystroke to screen, 1 MB file', unit: 'ms', target: 16, limit: 33, p95Target: true },
   size: { label: 'App bundle size', unit: 'MB', target: 15, limit: 25 },
 };
