@@ -17,13 +17,14 @@ function firstContentfulPaint(): number | null {
 }
 
 /** The element holding the text of whichever view is showing. */
-function visibleContent(): { view: 'reading' | 'raw'; scroller: Element; content: Element } | null {
+function visibleContent(): { view: 'reading' | 'raw' | 'edit'; scroller: Element; content: Element } | null {
   const reading = document.getElementById('reading');
   const body = reading?.querySelector('.reading-body');
   if (reading && body && !reading.hidden) return { view: 'reading', scroller: reading, content: body };
   const scroller = document.querySelector('.cm-scroller');
   const content = document.querySelector('.cm-content');
-  return scroller && content ? { view: 'raw', scroller, content } : null;
+  const view = document.querySelector('.cm-editor.alva-edit') ? 'edit' : 'raw';
+  return scroller && content ? { view, scroller, content } : null;
 }
 
 /**
@@ -176,6 +177,11 @@ function screenFacts(label: string): Record<string, unknown> {
       scripts: count(document, 'script:not([src^="/assets/"]):not([type="module"])'),
       handlers: count(root, '[onclick], [onerror], [onload]'),
       lineNumbers: count(document, '.cm-lineNumbers .cm-gutterElement'),
+      editHeadings: count(root, '.cm-h'),
+      editMarks: count(root, '.cm-mark'),
+      editMath: count(root, '.cm-math mjx-container'),
+      editBullets: count(root, '.cm-bullet'),
+      mathPanels: count(document, '.cm-math-panel mjx-container'),
     },
     css: {
       body: style(document.body)?.backgroundColor ?? null,

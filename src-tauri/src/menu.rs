@@ -53,8 +53,9 @@ pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
         .build()?;
 
     let edit = SubmenuBuilder::new(app, "Edit")
-        .item(&PredefinedMenuItem::undo(app, None)?)
-        .item(&PredefinedMenuItem::redo(app, None)?)
+        // Not the built-in pair: undo belongs to the editor, which keeps one history per tab.
+        .item(&item("undo", "Undo", Some("Cmd+Z"))?)
+        .item(&item("redo", "Redo", Some("Cmd+Shift+Z"))?)
         .separator()
         .item(&PredefinedMenuItem::cut(app, None)?)
         .item(&PredefinedMenuItem::copy(app, None)?)
@@ -67,9 +68,49 @@ pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
         .item(&item("find-previous", "Find Previous", Some("Cmd+Shift+G"))?)
         .build()?;
 
-    let format = SubmenuBuilder::new(app, "Format").item(&item("macros", "Math Macros…", None)?).build()?;
+    let mut heading = SubmenuBuilder::new(app, "Heading");
+    for level in 1..=6 {
+        heading = heading.item(&item(&format!("fmt-h{level}"), &format!("Heading {level}"), Some(&format!("Cmd+{level}")))?);
+    }
+    let heading = heading
+        .item(&item("fmt-paragraph", "Plain Paragraph", Some("Cmd+0"))?)
+        .separator()
+        .item(&item("fmt-heading-up", "Level Up", Some("Cmd+="))?)
+        .item(&item("fmt-heading-down", "Level Down", Some("Cmd+-"))?)
+        .build()?;
+    let label = SubmenuBuilder::new(app, "Label")
+        .item(&item("label-definition", "Definition", Some("Ctrl+Alt+D"))?)
+        .item(&item("label-claim", "Claim", Some("Ctrl+Alt+C"))?)
+        .item(&item("label-theorem", "Theorem", Some("Ctrl+Alt+T"))?)
+        .item(&item("label-question", "Question", Some("Ctrl+Alt+Q"))?)
+        .build()?;
+    let format = SubmenuBuilder::new(app, "Format")
+        .item(&item("fmt-bold", "Bold", Some("Cmd+B"))?)
+        .item(&item("fmt-italic", "Italic", Some("Cmd+I"))?)
+        .item(&item("fmt-strike", "Strikethrough", Some("Cmd+D"))?)
+        .item(&item("fmt-highlight", "Highlight", Some("Cmd+Shift+H"))?)
+        .item(&item("fmt-code", "Inline Code", Some("Ctrl+Cmd+C"))?)
+        .item(&item("fmt-link", "Link", Some("Cmd+L"))?)
+        .separator()
+        .item(&item("fmt-math", "Inline Math", Some("Cmd+E"))?)
+        .item(&item("fmt-math-block", "Display Math", Some("Cmd+Shift+E"))?)
+        .separator()
+        .item(&heading)
+        .item(&item("fmt-quote", "Quote", Some("Alt+Cmd+Q"))?)
+        .item(&item("fmt-bullet", "Bullet List", Some("Alt+Cmd+U"))?)
+        .item(&item("fmt-numbered", "Numbered List", Some("Alt+Cmd+O"))?)
+        .item(&item("fmt-task", "Task List", Some("Alt+Cmd+X"))?)
+        .separator()
+        .item(&item("fmt-code-block", "Code Block", Some("Alt+Cmd+C"))?)
+        .item(&item("fmt-table", "Table", Some("Cmd+Shift+T"))?)
+        .item(&item("fmt-rule", "Horizontal Rule", Some("Alt+Cmd+-"))?)
+        .item(&label)
+        .separator()
+        .item(&item("macros", "Math Macros…", None)?)
+        .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
+        .item(&item("view-edit", "Edit", None)?)
         .item(&item("view-reading", "Reading", Some("Ctrl+Cmd+R"))?)
         .item(&item("view-raw", "Raw", Some("Alt+Cmd+S"))?)
         .separator()

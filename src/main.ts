@@ -5,9 +5,16 @@ import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { reportFailure, reportOpen, runProbe, runSwitch, runTyping, type Via } from './bench';
 import { type DocumentFile, nameOf, type OpenPayload, readBoot, readPayload } from './boot';
-import { createEditor, createState, editorEvents } from './editor';
+import { undo, redo } from '@codemirror/commands';
+import { syntaxTree } from '@codemirror/language';
+import { EditorView } from '@codemirror/view';
+import { format } from './edit/commands';
+import { refresh } from './edit/live';
+import { forgetFormulas } from './edit/widgets';
+import { createEditor, createState, editorEvents, setEditorMode, syncFocus } from './editor';
 import { normalize, restore } from './eol';
-import type { LinkTarget } from './links';
+import { classifyLink, type LinkTarget } from './links';
+import { COMMON_TEX, macroDefinitions } from './macros';
 import { setMacros, typeset } from './math';
 import { drawDiagrams } from './mermaid';
 import { epochNow } from './paint';
@@ -22,7 +29,7 @@ declare global {
   }
 }
 
-type Mode = 'reading' | 'raw';
+type Mode = 'edit' | 'reading' | 'raw';
 
 interface Tab {
   id: number;
@@ -52,7 +59,12 @@ const notice = document.getElementById('notice') as HTMLElement;
 
 const boot = readBoot(window);
 const macrosPath = boot.macrosPath;
-if (boot.macros !== null) setMacros(boot.macros);
+let macroNames: string[] = [];
+function useMacros(tex: string) {
+  setMacros(tex);
+  macroNames = macroDefinitions(tex).names;
+}
+if (boot.macros !== null) useMacros(boot.macros);
 
 let tabs: Tab[] = [];
 let active: Tab | null = null;
@@ -93,9 +105,8 @@ function newTab(file: DocumentFile | null): Tab {
     original: file?.text ?? '',
     bom: file?.bom ?? false,
     readOnly: file?.readOnly ?? false,
-    // A file opens rendered. An empty new document opens ready for typing.
-    mode: file ? 'reading' : 'raw',
-    scroll: { reading: 0, raw: 0 },
+    mode: 'edit',
+    scroll: { edit: 0, reading: 0, raw: 0 },
     changedOnDisk: false,
   };
   tabs.push(tab);
@@ -153,8 +164,8 @@ const watch = () => void call('set_watched', { paths: tabs.flatMap((tab) => (tab
 /** Remembers where the active tab's views are scrolled to, before something else is shown. */
 function keepScroll() {
   if (!active) return;
-  active.scroll.raw = editor.scrollDOM.scrollTop;
   if (!readingHost.hidden) active.scroll.reading = readingHost.scrollTop;
+  else if (active.mode !== 'reading') active.scroll[active.mode] = editor.scrollDOM.scrollTop;
 }
 
 /** Renders the active tab into the Reading view. What is on screen stays until the new document is ready. */
@@ -175,15 +186,21 @@ async function showReading(restoreScroll: boolean): Promise<void> {
   }
 }
 
-function showRaw(tab: Tab) {
+/** Shows the active tab in the editor, as Edit or Raw. */
+function showEditor(tab: Tab, restoreScroll: boolean) {
+  const mode = tab.mode === 'raw' ? 'raw' : 'edit';
   editorHost.hidden = false;
   readingHost.hidden = true;
+  setEditorMode(editor, mode);
   editor.requestMeasure();
   // The editor can only place its scroll once it has been laid out.
-  requestAnimationFrame(() => {
-    if (tab === active) editor.scrollDOM.scrollTop = tab.scroll.raw;
-  });
+  if (restoreScroll) {
+    requestAnimationFrame(() => {
+      if (tab === active && tab.mode === mode) editor.scrollDOM.scrollTop = tab.scroll[mode];
+    });
+  }
   editor.focus();
+  syncFocus(editor);
 }
 
 /** Makes a tab the one on screen. */
@@ -195,8 +212,8 @@ async function activate(tab: Tab | null): Promise<void> {
   renderNotice();
   if (!tab) return;
   editor.setState(tab.state);
-  if (tab.mode === 'raw') showRaw(tab);
-  else await showReading(true);
+  if (tab.mode === 'reading') await showReading(true);
+  else showEditor(tab, true);
 }
 
 /** Switches the active tab between its views, keeping the place in the document. */
@@ -204,16 +221,20 @@ async function setMode(mode: Mode): Promise<void> {
   const tab = active;
   if (!tab || tab.mode === mode) return;
   keepScroll();
-  const scroller = tab.mode === 'raw' ? editor.scrollDOM : readingHost;
+  const from = tab.mode;
+  const scroller = from === 'reading' ? readingHost : editor.scrollDOM;
   const range = scroller.scrollHeight - scroller.clientHeight;
   const fraction = range > 0 ? scroller.scrollTop / range : 0;
   tab.mode = mode;
-  if (mode === 'raw') {
-    showRaw(tab);
-    requestAnimationFrame(() => {
-      const el = editor.scrollDOM;
-      el.scrollTop = fraction * (el.scrollHeight - el.clientHeight);
-    });
+  if (mode !== 'reading') {
+    // Between Edit and Raw the editor keeps its own place: the same line stays at the top.
+    showEditor(tab, false);
+    if (from === 'reading') {
+      requestAnimationFrame(() => {
+        const el = editor.scrollDOM;
+        el.scrollTop = fraction * (el.scrollHeight - el.clientHeight);
+      });
+    }
   } else {
     await showReading(false);
     readingHost.scrollTop = fraction * (readingHost.scrollHeight - readingHost.clientHeight);
@@ -379,7 +400,10 @@ function step(by: number) {
 
 async function follow(target: LinkTarget): Promise<void> {
   if (target.kind === 'external') return void openUrl(target.url).catch(() => {});
-  if (target.kind === 'anchor') return reading.heading(target.id)?.scrollIntoView();
+  if (target.kind === 'anchor') {
+    if (active?.mode === 'reading') return reading.heading(target.id)?.scrollIntoView();
+    return scrollToHeading(target.id);
+  }
   if (target.kind === 'none' || !active?.path) return;
   const path =
     target.kind === 'wiki'
@@ -392,6 +416,28 @@ async function follow(target: LinkTarget): Promise<void> {
   } catch (err) {
     tellUser(String(err));
   }
+}
+
+/** The address a heading gets in the Reading view, near enough: lower case, words joined by hyphens. */
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-');
+
+/** In the editor, a `#heading` link goes to the heading with that address. */
+function scrollToHeading(id: string) {
+  const wanted = slug(id);
+  syntaxTree(editor.state).iterate({
+    enter(node) {
+      if (!/Heading\d$/.test(node.name)) return node.name === 'Document';
+      const text = editor.state.sliceDoc(node.from, node.to).replace(/^#+\s*|\s*#*\s*$|\n[=-]+\s*$/g, '');
+      if (slug(text.replace(/[*_`$=~[\]]/g, '')) !== wanted) return false;
+      editor.dispatch({ effects: EditorView.scrollIntoView(node.from, { y: 'start', yMargin: 16 }) });
+      return false;
+    },
+  });
 }
 
 /** Local images are read through Rust, which serves image files only; the page has no other way to the disk. */
@@ -425,12 +471,17 @@ function onMenu(id: string) {
   if (id === 'text-smaller') return changeTextScale(textScale - 0.1);
   if (id === 'text-reset') return changeTextScale(1);
   if (!tab) return;
+  const editing = tab.mode !== 'reading';
+  if (id === 'undo') return void (editing && undo(editor));
+  if (id === 'redo') return void (editing && redo(editor));
+  if (id.startsWith('fmt-') || id.startsWith('label-')) return void (editing && !tab.readOnly && format(editor, id));
   if (id === 'save') void save(tab);
   else if (id === 'save-as') void save(tab, true);
   else if (id === 'close-tab') void closeTab(tab);
-  // Each view's shortcut toggles it: pressing it again goes back to the other view.
-  else if (id === 'view-reading') void setMode(tab.mode === 'reading' ? 'raw' : 'reading');
-  else if (id === 'view-raw') void setMode(tab.mode === 'raw' ? 'reading' : 'raw');
+  else if (id === 'view-edit') void setMode('edit');
+  // Each view's shortcut toggles it: pressing it again goes back to Edit.
+  else if (id === 'view-reading') void setMode(tab.mode === 'reading' ? 'edit' : 'reading');
+  else if (id === 'view-raw') void setMode(tab.mode === 'raw' ? 'edit' : 'raw');
 }
 
 editorEvents.onUpdate = (update) => {
@@ -439,6 +490,9 @@ editorEvents.onUpdate = (update) => {
   active.state = update.state;
   if (update.docChanged && wasDirty !== isDirty(active)) renderTabs();
 };
+
+editorEvents.onFollow = (link) => void follow(classifyLink(link));
+editorEvents.texNames = () => [...new Set([...macroNames, ...COMMON_TEX])];
 
 window.addEventListener('keydown', (event) => {
   // ⌃1 to ⌃9 go to that tab.
@@ -472,11 +526,21 @@ async function measure(payload: OpenPayload, via: Via, began: number, shown: Pro
 /** What a probe can ask the app to do before it reports what is on screen. */
 async function probeStep(name: string): Promise<void> {
   const [verb, arg = ''] = name.split(':');
-  if (verb === 'raw' || verb === 'reading') await setMode(verb);
+  if (verb === 'raw' || verb === 'reading' || verb === 'edit') await setMode(verb);
+  else if (verb === 'caret' || verb === 'select') {
+    // A probe window may not have the keyboard, so the Edit view is told it does.
+    const [anchor, head = anchor] = arg.split('-').map(Number);
+    editor.dispatch({ selection: { anchor: anchor ?? 0, head: head ?? 0 }, userEvent: 'select', scrollIntoView: true });
+    syncFocus(editor, true);
+  } else if (verb === 'find') {
+    const at = textOf(active as Tab).indexOf(decodeURIComponent(arg));
+    editor.dispatch({ selection: { anchor: Math.max(0, at) + Number(name.split(':')[2] ?? 0) }, userEvent: 'select', scrollIntoView: true });
+    syncFocus(editor, true);
+  }
   else if (verb === 'theme') theme.set(arg as ThemeSetting);
   else if (verb === 'scale') setTextScale(Number(arg));
   else if (verb === 'tab') await activate(tabs[Number(arg) - 1] ?? null);
-  else if (verb === 'type') editor.dispatch(editor.state.replaceSelection(arg));
+  else if (verb === 'type') editor.dispatch({ ...editor.state.replaceSelection(decodeURIComponent(arg)), userEvent: 'input.type' });
   else if (verb === 'save' && active) await save(active);
   else if (verb === 'menu') onMenu(arg);
   else if (verb === 'bottom') {
@@ -508,7 +572,9 @@ if (inTauri) {
     if (tab) void reload(tab, false);
   });
   await listen<string>('macros', (event) => {
-    setMacros(event.payload);
+    useMacros(event.payload);
+    forgetFormulas();
+    editor.dispatch({ effects: refresh.of(null) });
     void showReading(false);
   });
   // Files that arrived while the page was still loading were held back until these listeners existed.

@@ -4,7 +4,7 @@ import { transform } from 'esbuild';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-const CRITICAL = ['tokens.css', 'fonts.css', 'term.css', 'app.css', 'reading.css'];
+const CRITICAL = ['tokens.css', 'fonts.css', 'term.css', 'app.css', 'reading.css', 'edit.css'];
 
 /**
  * Puts the styles needed for the first paint straight into index.html, so text can appear in the right font and

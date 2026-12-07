@@ -1,12 +1,26 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { commonmarkLanguage, markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, type ViewUpdate } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
+import { GFM } from '@lezer/markdown';
+import { editView, setFocused, typing } from './edit/live';
+import { alvaMarkdown } from './edit/syntax';
 
-/** Called for every change to the editor: the app keeps each tab's state from here. */
-export const editorEvents = { onUpdate: (_update: ViewUpdate) => {} };
+/** The two views that are this editor: Edit renders as you type, Raw shows the file as it is. */
+export type EditorMode = 'edit' | 'raw';
+
+/** What the editor asks of the app. The app fills these in. */
+export const editorEvents = {
+  /** Called for every change to the editor: the app keeps each tab's state from here. */
+  onUpdate: (_update: ViewUpdate) => {},
+  onFollow: (_link: { href: string | null; wikilink: string | null }) => {},
+  texNames: (): string[] => [],
+};
+
+/** Markdown as Quire reads it: CommonMark, GitHub's additions, math, ==highlight==, [[wiki links]] and front matter. */
+export const language = markdown({ base: commonmarkLanguage, extensions: [GFM, alvaMarkdown], addKeymap: false });
 
 const theme = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
@@ -33,26 +47,59 @@ const rawColours = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--eg-muted)' },
 ]);
 
-const extensions: Extension[] = [
+const handlers = {
+  follow: (link: { href: string | null; wikilink: string | null }) => editorEvents.onFollow(link),
+  texNames: () => editorEvents.texNames(),
+};
+
+const modes: Record<EditorMode, Extension> = {
+  edit: editView(handlers),
+  raw: [
+    lineNumbers(),
+    syntaxHighlighting(rawColours),
+    EditorView.editorAttributes.of({ class: 'alva-raw' }),
+    keymap.of([...markdownKeymap, indentWithTab]),
+  ],
+};
+// The view is a part of the state that can be swapped, so switching keeps the text, the caret and the undo history.
+const mode = new Compartment();
+
+const extensions = (initial: EditorMode): Extension[] => [
   history(),
-  markdown(),
-  lineNumbers(),
-  syntaxHighlighting(rawColours),
+  language,
+  mode.of(modes[initial]),
+  typing(handlers),
   EditorView.lineWrapping,
   // Hebrew lines read right to left while math and code stay left to right.
   EditorView.perLineTextDirection.of(true),
-  keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+  keymap.of([...defaultKeymap, ...historyKeymap]),
   EditorView.updateListener.of((update) => editorEvents.onUpdate(update)),
   theme,
 ];
 
 /** A fresh editing state for one document: its own text, selection and undo history. */
-export function createState(text: string): EditorState {
-  return EditorState.create({ doc: text, extensions });
+export function createState(text: string, initial: EditorMode = 'edit'): EditorState {
+  return EditorState.create({ doc: text, extensions: extensions(initial) });
 }
 
 export function createEditor(parent: HTMLElement, text = ''): EditorView {
   return new EditorView({ state: createState(text), parent });
+}
+
+export const modeOf = (state: EditorState): EditorMode => (mode.get(state) === modes.raw ? 'raw' : 'edit');
+
+/** Switches the editor between Edit and Raw, keeping the line at the top of the window where it is. */
+export function setEditorMode(view: EditorView, next: EditorMode): void {
+  if (modeOf(view.state) !== next) {
+    const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
+    view.dispatch({ effects: [mode.reconfigure(modes[next]), EditorView.scrollIntoView(top, { y: 'start' })] });
+  }
+  syncFocus(view);
+}
+
+/** Tells the Edit view whether the editor has the keyboard, after something other than a focus change. */
+export function syncFocus(view: EditorView, focused = view.hasFocus): void {
+  if (modeOf(view.state) === 'edit') view.dispatch({ effects: setFocused.of(focused) });
 }
 
 /** Replaces the document with another file's text. The state is new, so undo cannot reach the previous file. */

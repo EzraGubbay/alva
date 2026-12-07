@@ -7,7 +7,7 @@ interface MathJaxApi {
   typesetClear(): void;
   texReset(): void;
   tex2chtmlPromise(tex: string, options?: { display?: boolean }): Promise<HTMLElement>;
-  startup: { promise: Promise<void>; defaultReady(): void };
+  startup: { promise: Promise<void>; defaultReady(): void; document: { clear(): void; updateDocument(): void } };
 }
 
 declare global {
@@ -82,5 +82,9 @@ export async function typesetFormula(tex: string, display: boolean): Promise<HTM
     if (macroBlock) await mathjax.tex2chtmlPromise(macroBlock).catch(() => {});
   }
   mathjax.texReset();
-  return mathjax.tex2chtmlPromise(tex, { display });
+  const node = await mathjax.tex2chtmlPromise(tex, { display });
+  // A formula made on its own brings no styles with it: the page's MathJax stylesheet is brought up to date.
+  mathjax.startup.document.clear();
+  mathjax.startup.document.updateDocument();
+  return node;
 }

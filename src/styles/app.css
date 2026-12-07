@@ -172,12 +172,15 @@ body {
 /* The Raw view: the file as plain source. */
 #editor .cm-scroller {
   overflow: auto;
+}
+
+#editor .alva-raw .cm-scroller {
   font-family: var(--eg-font-mono);
   font-size: 13.5px;
   line-height: 1.55;
 }
 
-#editor .cm-content {
+#editor .alva-raw .cm-content {
   padding: 16px 16px 120px 12px;
   color: var(--eg-text);
 }

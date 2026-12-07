@@ -33,3 +33,11 @@ export function macroDefinitions(tex: string): { names: string[]; block: string 
   }
   return { names, block: lines.join('\n') };
 }
+
+/** The TeX names Quire's editor suggests after a backslash. */
+export const COMMON_TEX = [
+  'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'theta', 'lambda', 'mu', 'sigma', 'phi', 'omega', 'frac', 'sqrt',
+  'sum', 'prod', 'int', 'partial', 'nabla', 'infty', 'cdot', 'times', 'leq', 'geq', 'neq', 'approx', 'sim', 'mathbb',
+  'mathcal', 'mathbf', 'mathrm', 'text', 'left', 'right', 'begin', 'end', 'hat', 'bar', 'tilde', 'vec', 'log', 'exp',
+  'min', 'max', 'argmin', 'argmax', 'operatorname', 'mathbb{E}', 'KL',
+];
