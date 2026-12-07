@@ -213,7 +213,8 @@ export function buildDecorations(
           const [open, close] = marks;
           // `[text]` on its own is only a link if something defines it, which is not known here: leave it as text.
           if (!open || !close || (!node.getChild('URL') && !node.getChild('LinkLabel') && marks.length < 4)) return false;
-          const shown = touches(from, to);
+          // An address written over two lines cannot be hidden, so the whole link stays as written.
+          const shown = touches(from, to) || text(close.from, to).includes('\n');
           add(style('cm-link'), open.to, close.from);
           marker(shown, from, open.to);
           marker(shown, close.from, to);
