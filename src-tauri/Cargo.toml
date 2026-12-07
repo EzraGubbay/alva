@@ -1,0 +1,29 @@
+[package]
+name = "alva"
+version = "0.1.0"
+description = "A small, fast, tabbed Markdown viewer and editor"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "alva_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Build scripts and proc macros are loaded by the compiler, not shipped. Stripping them buys nothing, and recent macOS
+# refuses to load the stripped libraries.
+[profile.release.build-override]
+strip = false
