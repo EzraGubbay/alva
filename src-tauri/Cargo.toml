@@ -1,6 +1,6 @@
 [package]
 name = "alva"
-version = "0.1.0"
+version = "1.0.0"
 description = "A small, fast, tabbed Markdown viewer and editor"
 edition = "2021"
 license = "MIT"
