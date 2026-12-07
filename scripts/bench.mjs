@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { countLines, waitForLine } from './lib/log.mjs';
+import { retry } from './lib/retry.mjs';
 import { median, p95, verdict } from './lib/stats.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -77,7 +78,19 @@ function makeSession(app) {
     return { t0, ...line };
   }
 
-  return { open };
+  /**
+   * Starts the app afresh with `file`. Something outside the app can keep a launch from ever painting (a system
+   * lock screen or app blocker put over the window, a covered display), so a setup launch gets three tries.
+   */
+  function launch(file, env = {}, timeoutMs = 10_000) {
+    return retry(3, async () => {
+      await quit();
+      await sleep(1500);
+      return open(file, env, timeoutMs);
+    });
+  }
+
+  return { open, launch };
 }
 
 /** Runs `step` `runs` times; a run that throws (no paint report) is counted as lost instead of stopping the series. */
@@ -134,9 +147,7 @@ const scenarios = {
 
   async warm({ app, runs }) {
     const session = makeSession(app);
-    await quit();
-    await sleep(1500);
-    await session.open(A);
+    await session.launch(A);
     await sleep(1000);
     const result = await series(runs, async (i) => {
       const report = await session.open(i % 2 ? A : B);
@@ -149,10 +160,8 @@ const scenarios = {
 
   async 'warm-nowindow'({ app, runs }) {
     const session = makeSession(app);
-    await quit();
-    await sleep(1500);
     // The window closes after every report, so each later open finds the app running with no window.
-    await session.open(A, { ALVA_BENCH_CLOSE: '1' });
+    await session.launch(A, { ALVA_BENCH_CLOSE: '1' });
     await sleep(1000);
     const result = await series(runs, async (i) => {
       const report = await session.open(i % 2 ? A : B);
@@ -165,18 +174,14 @@ const scenarios = {
 
   async switch({ app }) {
     const session = makeSession(app);
-    await quit();
-    await sleep(1500);
-    const report = await session.open(A, { ALVA_BENCH_SCENARIO: 'switch' }, 30_000);
+    const report = await session.launch(A, { ALVA_BENCH_SCENARIO: 'switch' }, 30_000);
     await quit();
     return { samples: report.js.samples, reports: [], lost: [] };
   },
 
   async typing({ app }) {
     const session = makeSession(app);
-    await quit();
-    await sleep(1500);
-    const report = await session.open(BIG, { ALVA_BENCH_SCENARIO: 'typing' }, 90_000);
+    const report = await session.launch(BIG, { ALVA_BENCH_SCENARIO: 'typing' }, 90_000);
     await quit();
     return { samples: report.js.samples, reports: [], lost: [], method: report.js.method, docBytes: report.js.docBytes };
   },
