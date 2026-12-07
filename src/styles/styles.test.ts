@@ -34,3 +34,27 @@ describe('tokens.css', () => {
     expect(tokens).toContain('--eg-bg: #1c1915');
   });
 });
+
+describe('reading.css and term.css', () => {
+  const reading = readFileSync(resolve(root, 'src/styles/reading.css'), 'utf8');
+  const term = readFileSync(resolve(root, 'src/styles/term.css'), 'utf8');
+  const [light = '', dark = ''] = term.split('.folio[data-theme="dark"]');
+
+  it('defines every Quire colour the Reading view uses, in light and in dark', () => {
+    const used = new Set([...reading.matchAll(/var\((--quire-[a-z-]+)/g)].map((m) => m[1] ?? ''));
+    expect(used.size).toBeGreaterThan(10);
+    for (const name of used) {
+      expect(light).toContain(`${name}:`);
+      expect(dark).toContain(`${name}:`);
+    }
+  });
+
+  it('uses theme variables only, never a raw colour', () => {
+    expect(reading).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  });
+
+  it('keeps the Quire highlight colour', () => {
+    expect(light).toContain('--quire-mark: #fbe7a2');
+    expect(dark).toContain('--quire-mark: #5c4b16');
+  });
+});

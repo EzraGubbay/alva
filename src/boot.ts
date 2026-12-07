@@ -4,7 +4,7 @@ export interface OpenedFile {
   text: string;
 }
 
-export type BenchScenario = 'open' | 'switch' | 'typing';
+export type BenchScenario = 'open' | 'switch' | 'typing' | 'probe';
 
 /**
  * What Rust hands the page for each file it opens: injected as `window.__ALVA_BOOT__` before the page's own scripts
@@ -13,11 +13,11 @@ export type BenchScenario = 'open' | 'switch' | 'typing';
 export interface OpenPayload {
   file: OpenedFile | null;
   error: string | null;
-  bench: { scenario: BenchScenario } | null;
+  bench: { scenario: BenchScenario; steps?: string | null } | null;
 }
 
 const EMPTY: OpenPayload = { file: null, error: null, bench: null };
-const SCENARIOS: readonly string[] = ['open', 'switch', 'typing'];
+const SCENARIOS: readonly string[] = ['open', 'switch', 'typing', 'probe'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

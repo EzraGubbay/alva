@@ -13,11 +13,12 @@ use tauri::{State, WebviewWindow};
 use crate::now_ms;
 use crate::open::BenchInfo;
 
-const SCENARIOS: [&str; 3] = ["open", "switch", "typing"];
+const SCENARIOS: [&str; 4] = ["open", "switch", "typing", "probe"];
 
 pub struct Bench {
     log: PathBuf,
     scenario: String,
+    steps: Option<String>,
     close_after: bool,
     marks: Mutex<BTreeMap<&'static str, f64>>,
 }
@@ -25,13 +26,20 @@ pub struct Bench {
 impl Bench {
     pub fn from_env(t_main: f64) -> Option<Bench> {
         let var = |name: &str| std::env::var(name).ok();
-        Bench::from_vars(var("ALVA_BENCH_LOG"), var("ALVA_BENCH_SCENARIO"), var("ALVA_BENCH_CLOSE"), t_main)
+        Bench::from_vars(
+            var("ALVA_BENCH_LOG"),
+            var("ALVA_BENCH_SCENARIO"),
+            var("ALVA_BENCH_CLOSE"),
+            var("ALVA_BENCH_STEPS"),
+            t_main,
+        )
     }
 
     pub fn from_vars(
         log: Option<String>,
         scenario: Option<String>,
         close: Option<String>,
+        steps: Option<String>,
         t_main: f64,
     ) -> Option<Bench> {
         let log = log.filter(|path| !path.is_empty())?;
@@ -41,6 +49,7 @@ impl Bench {
         Some(Bench {
             log: PathBuf::from(log),
             scenario,
+            steps: steps.filter(|steps| !steps.is_empty()),
             close_after: close.as_deref() == Some("1"),
             marks: Mutex::new(BTreeMap::from([("tMain", t_main)])),
         })
@@ -63,7 +72,7 @@ impl Bench {
     }
 
     pub fn info(&self) -> BenchInfo {
-        BenchInfo { scenario: self.scenario.clone() }
+        BenchInfo { scenario: self.scenario.clone(), steps: self.steps.clone() }
     }
 
     /// Whether the window closes after each report, so the next open finds the app running without a window.
@@ -101,14 +110,14 @@ mod tests {
     use serde_json::json;
 
     fn bench(scenario: Option<&str>, close: Option<&str>) -> Bench {
-        Bench::from_vars(Some("/nowhere/log.jsonl".into()), scenario.map(String::from), close.map(String::from), 5.0)
+        Bench::from_vars(Some("/nowhere/log.jsonl".into()), scenario.map(String::from), close.map(String::from), None, 5.0)
             .unwrap()
     }
 
     #[test]
     fn is_off_without_a_log_path() {
-        assert!(Bench::from_vars(None, Some("typing".into()), Some("1".into()), 1.0).is_none());
-        assert!(Bench::from_vars(Some(String::new()), None, None, 1.0).is_none());
+        assert!(Bench::from_vars(None, Some("typing".into()), Some("1".into()), None, 1.0).is_none());
+        assert!(Bench::from_vars(Some(String::new()), None, None, None, 1.0).is_none());
     }
 
     #[test]
@@ -125,6 +134,15 @@ mod tests {
         assert!(b.close_after());
         assert_eq!(bench(Some("nonsense"), Some("0")).info().scenario, "open");
         assert!(!bench(None, Some("0")).close_after());
+    }
+
+    #[test]
+    fn a_probe_carries_its_steps_to_the_page() {
+        let b = Bench::from_vars(Some("/nowhere/log.jsonl".into()), Some("probe".into()), None, Some("raw,theme:dark".into()), 5.0)
+            .unwrap();
+        assert_eq!(b.info().scenario, "probe");
+        assert_eq!(b.info().steps.as_deref(), Some("raw,theme:dark"));
+        assert_eq!(bench(None, None).info().steps, None);
     }
 
     #[test]
@@ -155,7 +173,7 @@ mod tests {
     fn appends_lines_to_the_log_file() {
         let path = std::env::temp_dir().join(format!("alva-bench-test-{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let b = Bench::from_vars(Some(path.to_string_lossy().into_owned()), None, None, 5.0).unwrap();
+        let b = Bench::from_vars(Some(path.to_string_lossy().into_owned()), None, None, None, 5.0).unwrap();
         b.append(&json!({ "n": 1 })).unwrap();
         b.append(&json!({ "n": 2 })).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

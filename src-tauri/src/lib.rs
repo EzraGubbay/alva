@@ -86,6 +86,7 @@ fn frontend_ready(shell: State<'_, Shell>) -> Vec<OpenPayload> {
 
 pub fn run(t_main: f64) {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .manage(Shell::default())
         .manage(Bench::from_env(t_main))
         .invoke_handler(tauri::generate_handler![frontend_ready, bench::bench_report])

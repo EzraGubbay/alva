@@ -4,7 +4,7 @@ import { transform } from 'esbuild';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-const CRITICAL = ['tokens.css', 'fonts.css', 'app.css'];
+const CRITICAL = ['tokens.css', 'fonts.css', 'term.css', 'app.css', 'reading.css'];
 
 /**
  * Puts the styles needed for the first paint straight into index.html, so text can appear in the right font and
@@ -23,6 +23,16 @@ function inlineCriticalCss(): Plugin {
 
 export default defineConfig({
   plugins: [inlineCriticalCss()],
+  resolve: {
+    alias: {
+      // The browser build of this package decodes entities with a DOM element, and the renderer runs in a worker,
+      // where there is no DOM. Its plain build does the same job from a table.
+      'decode-named-character-reference': resolve(
+        import.meta.dirname,
+        'node_modules/decode-named-character-reference/index.js',
+      ),
+    },
+  },
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   build: { target: 'safari16' },

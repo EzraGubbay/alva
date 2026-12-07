@@ -1,7 +1,7 @@
 //! The document window.
 
 use tauri::window::Color;
-use tauri::{AppHandle, Theme, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::open::OpenPayload;
 
@@ -30,6 +30,16 @@ pub fn background(theme: Theme) -> (u8, u8, u8) {
     }
 }
 
+/// The page may only ever be the app's own: nothing in a document can send the window somewhere else.
+pub fn may_navigate(url: &Url) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        // The development server.
+        "http" => cfg!(debug_assertions) && url.host_str() == Some("localhost"),
+        _ => false,
+    }
+}
+
 /// Creates the window with `boot` embedded in its first page load.
 pub fn create(app: &AppHandle, boot: &OpenPayload) -> tauri::Result<WebviewWindow> {
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
@@ -42,6 +52,7 @@ pub fn create(app: &AppHandle, boot: &OpenPayload) -> tauri::Result<WebviewWindo
         .transparent(true)
         .visible(false)
         .initialization_script(boot_script(boot))
+        .on_navigation(may_navigate)
         .build()?;
     let (r, g, b) = background(window.theme().unwrap_or(Theme::Light));
     window.set_background_color(Some(Color(r, g, b, 255)))?;
@@ -78,6 +89,17 @@ mod tests {
         let script = boot_script(&OpenPayload::empty());
         assert!(script.contains("document.documentElement.dataset.theme="));
         assert!(script.contains("prefers-color-scheme: dark"));
+    }
+
+    #[test]
+    fn the_window_never_leaves_the_app() {
+        let url = |s: &str| Url::parse(s).unwrap();
+        assert!(may_navigate(&url("tauri://localhost/index.html")));
+        assert!(!may_navigate(&url("https://example.com/")));
+        assert!(!may_navigate(&url("tauri://elsewhere/")));
+        assert!(!may_navigate(&url("file:///etc/passwd")));
+        assert!(!may_navigate(&url("javascript:alert(1)")));
+        assert_eq!(may_navigate(&url("http://localhost:1420/")), cfg!(debug_assertions));
     }
 
     #[test]

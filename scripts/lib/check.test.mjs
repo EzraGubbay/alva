@@ -10,7 +10,7 @@ const good = {
     painted: 1500,
     fontLoaded: true,
     visibility: 'visible',
-    layout: { scroller: 'flex', scrollable: true },
+    layout: { view: 'reading', styled: true, scrollable: true },
   },
 };
 const withJs = (changes) => ({ js: { ...good.js, ...changes } });
@@ -48,8 +48,9 @@ describe('reportProblem', () => {
     expect(reportProblem(withJs({ visibility: 'hidden' }), expected)).toMatch(/hidden/);
   });
 
-  it('rejects an editor whose styles were not applied', () => {
-    expect(reportProblem(withJs({ layout: { scroller: 'block', scrollable: false } }), expected)).toMatch(/styles/);
+  it('rejects a view whose styles were not applied', () => {
+    expect(reportProblem(withJs({ layout: { view: 'raw', styled: false, scrollable: false } }), expected)).toMatch(/styles/);
+    expect(reportProblem(withJs({ layout: { view: 'reading', styled: true, scrollable: false } }), expected)).toMatch(/styles/);
     expect(reportProblem(withJs({ layout: undefined }), expected)).toMatch(/styles/);
   });
 

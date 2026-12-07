@@ -19,6 +19,9 @@ pub struct OpenedFile {
 #[serde(rename_all = "camelCase")]
 pub struct BenchInfo {
     pub scenario: String,
+    /// For the `probe` scenario: what the page should do before each report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<String>,
 }
 
 /// What the page receives for each open: a file, or the reason it could not be read, or neither for an empty window.

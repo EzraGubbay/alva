@@ -38,3 +38,14 @@ describe('noticeText', () => {
     expect(noticeText(EMPTY)).toBe('');
   });
 });
+
+describe('benchmark info', () => {
+  it('accepts a probe with its steps', () => {
+    const p = { file: null, error: null, bench: { scenario: 'probe', steps: 'raw,theme:dark' } };
+    expect(readBoot({ __ALVA_BOOT__: p }).bench).toEqual({ scenario: 'probe', steps: 'raw,theme:dark' });
+  });
+
+  it('rejects a scenario it does not know', () => {
+    expect(readBoot({ __ALVA_BOOT__: { file: null, error: null, bench: { scenario: 'nonsense' } } }).bench).toBeNull();
+  });
+});

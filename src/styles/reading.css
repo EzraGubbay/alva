@@ -1,0 +1,291 @@
+/* The Reading view: Folio's Prose column with Quire's rendered-Markdown styles, so a document looks as it does in Quire. */
+#reading {
+  height: calc(100% - 40px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 32px 24px 120px;
+}
+#reading[hidden] {
+  display: none;
+}
+
+/* From Folio's Prose component. */
+.reading-body {
+  margin: 0 auto;
+  font-family: var(--eg-font-prose);
+  font-size: var(--folio-text-body);
+  line-height: var(--folio-leading-prose);
+  color: var(--eg-text);
+  max-width: var(--folio-measure);
+  text-wrap: pretty;
+}
+.reading-body p {
+  margin: 0 0 18px;
+}
+.reading-body h1 {
+  font-family: var(--eg-font-heading);
+  font-size: var(--folio-text-h1);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  margin: 0 0 12px;
+}
+.reading-body h2 {
+  font-family: var(--eg-font-heading);
+  font-size: var(--folio-text-h2);
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0 0 12px;
+}
+.reading-body h3 {
+  font-family: var(--eg-font-heading);
+  font-size: var(--folio-text-h3);
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 0 0 8px;
+}
+.reading-body a {
+  color: var(--eg-accent-text);
+  text-decoration: none;
+}
+.reading-body a:hover {
+  color: var(--eg-text);
+  text-decoration: underline;
+}
+.reading-body code {
+  font-family: var(--eg-font-mono);
+  font-size: 0.86em;
+  background: var(--eg-surface-2);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.reading-body hr {
+  border: 0;
+  height: 1px;
+  background: var(--eg-rule);
+  margin: 20px 0;
+}
+
+/* From Quire's Markdown view. */
+.reading-body .wikilink {
+  color: var(--eg-accent-text);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--eg-accent);
+}
+.reading-body .math-display {
+  display: block;
+  margin: 16px 0;
+  overflow-x: auto;
+}
+.reading-body pre {
+  background: var(--eg-surface-2);
+  border: 1px solid var(--eg-rule);
+  border-radius: var(--eg-radius-card);
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: var(--eg-font-mono);
+  font-size: calc(13px * var(--alva-text-scale, 1));
+}
+.reading-body code {
+  font-family: var(--eg-font-mono);
+  font-size: 0.92em;
+}
+.reading-body table {
+  border-collapse: collapse;
+}
+.reading-body td,
+.reading-body th {
+  border: 1px solid var(--eg-rule);
+  padding: 4px 8px;
+}
+.reading-body blockquote {
+  margin: 12px 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--eg-rule);
+  color: var(--eg-text-2);
+}
+
+/* Course renderers: callouts, algorithm blocks, Mermaid, code highlighting, heading targets. */
+.reading-body .callout {
+  margin: 14px 0;
+  padding: 10px 14px 4px;
+  border-left: 3px solid var(--callout-ink, var(--eg-rule));
+  background: var(--callout-bg, var(--eg-surface-2));
+  border-radius: 0 var(--eg-radius-card) var(--eg-radius-card) 0;
+}
+.reading-body .callout-title {
+  margin: 0 0 6px;
+  font: 600 0.92em / 1.3 var(--eg-font-ui);
+  color: var(--callout-ink, var(--eg-text-2));
+}
+.reading-body details.callout > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.reading-body details.callout > summary::before {
+  content: "▸ ";
+}
+.reading-body details.callout[open] > summary::before {
+  content: "▾ ";
+}
+.reading-body .callout[data-kind="theorem"],
+.reading-body .callout[data-kind="corollary"],
+.reading-body .callout[data-kind="proposition"] {
+  --callout-bg: var(--quire-term-theorem);
+  --callout-ink: var(--quire-term-theorem-ink);
+}
+.reading-body .callout[data-kind="definition"] {
+  --callout-bg: var(--quire-term-definition);
+  --callout-ink: var(--quire-term-definition-ink);
+}
+.reading-body .callout[data-kind="claim"],
+.reading-body .callout[data-kind="warning"] {
+  --callout-bg: var(--quire-term-claim);
+  --callout-ink: var(--quire-term-claim-ink);
+}
+.reading-body .callout[data-kind="lemma"] {
+  --callout-bg: var(--quire-term-lemma);
+  --callout-ink: var(--quire-term-lemma-ink);
+}
+.reading-body .callout[data-kind="proof"] {
+  --callout-bg: var(--quire-term-proof);
+  --callout-ink: var(--quire-term-proof-ink);
+}
+.reading-body .callout[data-kind="example"],
+.reading-body .callout[data-kind="tip"] {
+  --callout-bg: var(--quire-term-example);
+  --callout-ink: var(--quire-term-example-ink);
+}
+.reading-body .callout[data-kind="remark"],
+.reading-body .callout[data-kind="note"] {
+  --callout-bg: var(--quire-term-remark);
+  --callout-ink: var(--quire-term-remark-ink);
+}
+.reading-body .callout[data-kind="question"] {
+  --callout-bg: var(--quire-term-question);
+  --callout-ink: var(--quire-term-question-ink);
+}
+/* Obsidian ==highlight==: a marker stroke behind the text, which keeps its own colour. */
+.reading-body mark {
+  background: var(--quire-mark);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.reading-body .algorithm {
+  margin: 14px 0;
+  border: 1px solid var(--eg-rule);
+  border-top: 2px solid var(--eg-text);
+  border-bottom: 2px solid var(--eg-text);
+  padding: 8px 12px;
+  font-family: var(--eg-font-prose);
+  font-size: 0.95em;
+}
+.reading-body .algorithm ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: algo;
+}
+.reading-body .algorithm li {
+  counter-increment: algo;
+  display: flex;
+  gap: 10px;
+  padding-left: calc(var(--indent, 0) * 1.4em);
+  line-height: 1.5;
+}
+.reading-body .algorithm li::before {
+  content: counter(algo);
+  width: 1.6em;
+  flex-shrink: 0;
+  text-align: right;
+  color: var(--eg-muted);
+  font: 400 0.8em / 1.9 var(--eg-font-mono);
+  margin-left: calc(var(--indent, 0) * -1.4em);
+}
+.reading-body .algorithm .kw {
+  font-weight: 700;
+}
+.reading-body pre.mermaid {
+  background: none;
+  border: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+}
+.reading-body pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+.reading-body h1:target,
+.reading-body h2:target,
+.reading-body h3:target,
+.reading-body h4:target {
+  background: var(--eg-accent-soft);
+  box-shadow: 0 0 0 6px var(--eg-accent-soft);
+  border-radius: 3px;
+  scroll-margin-top: 24px;
+}
+.reading-body h1,
+.reading-body h2,
+.reading-body h3,
+.reading-body h4 {
+  scroll-margin-top: 16px;
+}
+/* highlight.js tokens on Folio tokens; light and dark follow the theme variables. */
+.reading-body .hljs-keyword,
+.reading-body .hljs-selector-tag,
+.reading-body .hljs-built_in,
+.reading-body .hljs-type {
+  color: var(--quire-term-theorem-ink);
+}
+.reading-body .hljs-string,
+.reading-body .hljs-meta .hljs-string,
+.reading-body .hljs-regexp {
+  color: var(--quire-term-example-ink);
+}
+.reading-body .hljs-number,
+.reading-body .hljs-literal {
+  color: var(--quire-term-claim-ink);
+}
+.reading-body .hljs-comment,
+.reading-body .hljs-quote {
+  color: var(--eg-muted);
+  font-style: italic;
+}
+.reading-body .hljs-title,
+.reading-body .hljs-function .hljs-title,
+.reading-body .hljs-attr {
+  color: var(--quire-term-definition-ink);
+}
+.reading-body .hljs-meta,
+.reading-body .hljs-preprocessor {
+  color: var(--eg-text-2);
+}
+
+/* Alva's additions: what Quire does not render. */
+.reading-body .front-matter {
+  margin: 0 0 18px;
+  color: var(--eg-text-2);
+  white-space: pre-wrap;
+}
+.reading-body li.task-list-item {
+  list-style: none;
+}
+.reading-body li.task-list-item > input[type="checkbox"],
+.reading-body li.task-list-item > p:first-child > input[type="checkbox"] {
+  margin: 0 0.45em 0 -1.35em;
+  accent-color: var(--eg-accent);
+  vertical-align: baseline;
+}
+.reading-body img,
+.reading-body video {
+  max-width: 100%;
+  height: auto;
+}
+.reading-body ::selection {
+  background: var(--eg-accent-soft);
+}

@@ -29,6 +29,10 @@ body {
   height: calc(100% - 40px);
 }
 
+#editor[hidden] {
+  display: none;
+}
+
 #editor .cm-editor {
   height: 100%;
 }

@@ -14,8 +14,8 @@ export function reportProblem(report, expected) {
   if (!(js.painted >= expected.t0)) return 'painted before the request was made';
   if (js.fontLoaded !== true) return 'the reading font was not loaded';
   if (js.visibility !== 'visible') return `the window was ${js.visibility}`;
-  if (js.layout?.scroller !== 'flex' || js.layout?.scrollable !== true) {
-    return 'the editor styles were not applied (the document does not scroll)';
+  if (js.layout?.styled !== true || js.layout?.scrollable !== true) {
+    return 'the view styles were not applied (the document does not scroll)';
   }
   return null;
 }
