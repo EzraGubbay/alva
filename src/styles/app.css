@@ -1,0 +1,49 @@
+/* The window: one bar for the traffic lights, then the document. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--eg-bg);
+  overflow: hidden;
+}
+
+#bar {
+  height: 40px;
+  box-sizing: border-box;
+  background: var(--eg-surface);
+  border-bottom: 1px solid var(--eg-rule);
+}
+
+#notice {
+  font-family: var(--eg-font-ui);
+  font-size: 13px;
+  color: var(--eg-text-2);
+  text-align: center;
+}
+
+#notice:not(:empty) {
+  padding: 12px 24px 0;
+}
+
+#editor {
+  height: calc(100% - 40px);
+}
+
+#editor .cm-editor {
+  height: 100%;
+}
+
+#editor .cm-scroller {
+  overflow: auto;
+  font-family: var(--eg-font-prose);
+  line-height: var(--folio-leading-prose);
+}
+
+#editor .cm-content {
+  box-sizing: content-box;
+  max-width: var(--folio-measure);
+  margin: 0 auto;
+  padding: 32px 24px 120px;
+  font-size: var(--folio-text-body);
+  color: var(--eg-text);
+}

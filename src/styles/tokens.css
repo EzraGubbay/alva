@@ -1,0 +1,83 @@
+/* Folio tokens. Light is the default; dark applies via [data-theme="dark"] or the system preference when data-theme is unset/"system". */
+.folio, [data-register="folio"] {
+  --eg-font-prose: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --eg-font-heading: 'Source Serif 4', Georgia, serif;
+  --eg-font-ui: 'Source Sans 3', 'Helvetica Neue', Arial, sans-serif;
+  --eg-font-mono: 'IBM Plex Mono', Menlo, Consolas, monospace;
+  --eg-radius-control: 6px;
+  --eg-radius-card: 8px;
+  --eg-radius-mark: 3px;
+
+  /* type scale, ratio 1.2 on a 17.5px reading size */
+  --folio-text-xs: 11.5px;
+  --folio-text-sm: 12.5px;
+  --folio-text-ui: 14px;
+  --folio-text-body: 17.5px;
+  --folio-text-h3: 17px;
+  --folio-text-h2: 21px;
+  --folio-text-h1: 30px;
+  --folio-measure: 68ch;
+  --folio-leading-prose: 1.6;
+
+  /* light */
+  --eg-bg: #f6f1e7;
+  --eg-surface: #fbf8f1;
+  --eg-surface-2: #efe8da;
+  --eg-rule: #ddd4c4;
+  --eg-rule-2: #eae2d3;
+  --eg-text: #1f1b16;
+  --eg-text-2: #4b443b;
+  --eg-muted: #6e665a;
+  --eg-accent: #6e1e2b;
+  --eg-accent-ink: #f6f1e7;
+  --eg-accent-soft: #f3e3e4;
+  --eg-accent-text: #6e1e2b;
+
+  /* semantic highlights: fill + text */
+  --folio-hl-claim: #f3e3a0;      --folio-hl-claim-text: #5c4a05;
+  --folio-hl-method: #cbe5e3;     --folio-hl-method-text: #145a56;
+  --folio-hl-result: #cde7cf;     --folio-hl-result-text: #1f5a2a;
+  --folio-hl-question: #e2d5f0;   --folio-hl-question-text: #4a2e7a;
+  --folio-hl-todo: #f7d9c4;       --folio-hl-todo-text: #7a3a10;
+
+  color-scheme: light;
+  background: var(--eg-bg);
+  color: var(--eg-text);
+  font-family: var(--eg-font-ui);
+  font-size: var(--folio-text-ui);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.folio[data-theme="dark"], [data-register="folio"][data-theme="dark"] {
+  --eg-bg: #1c1915;
+  --eg-surface: #221e19;
+  --eg-surface-2: #17140f;
+  --eg-rule: #3a342b;
+  --eg-rule-2: #2e2923;
+  --eg-text: #eee7da;
+  --eg-text-2: #c9c0b2;
+  --eg-muted: #948a7c;
+  --eg-accent: #e28a93;
+  --eg-accent-ink: #1c1915;
+  --eg-accent-soft: #452028;
+  --eg-accent-text: #efa3ab;
+  --folio-hl-claim: #5a4a12;      --folio-hl-claim-text: #f5e1a0;
+  --folio-hl-method: #173f3c;     --folio-hl-method-text: #a8e3de;
+  --folio-hl-result: #1f4a2a;     --folio-hl-result-text: #bfe6c5;
+  --folio-hl-question: #3e2b63;   --folio-hl-question-text: #d9c7f2;
+  --folio-hl-todo: #5e3417;       --folio-hl-todo-text: #f4c9ae;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .folio:not([data-theme="light"]):not([data-theme="dark"]), [data-register="folio"]:not([data-theme="light"]):not([data-theme="dark"]) {
+    --eg-bg: #1c1915; --eg-surface: #221e19; --eg-surface-2: #17140f; --eg-rule: #3a342b; --eg-rule-2: #2e2923;
+    --eg-text: #eee7da; --eg-text-2: #c9c0b2; --eg-muted: #948a7c;
+    --eg-accent: #e28a93; --eg-accent-ink: #1c1915; --eg-accent-soft: #452028; --eg-accent-text: #efa3ab;
+    --folio-hl-claim: #5a4a12; --folio-hl-claim-text: #f5e1a0; --folio-hl-method: #173f3c; --folio-hl-method-text: #a8e3de;
+    --folio-hl-result: #1f4a2a; --folio-hl-result-text: #bfe6c5; --folio-hl-question: #3e2b63; --folio-hl-question-text: #d9c7f2;
+    --folio-hl-todo: #5e3417; --folio-hl-todo-text: #f4c9ae;
+    color-scheme: dark;
+  }
+}
