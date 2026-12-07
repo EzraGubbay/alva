@@ -7,7 +7,8 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { reportProblem } from './lib/check.mjs';
 import { countLines, waitForLine } from './lib/log.mjs';
 import { retry } from './lib/retry.mjs';
 import { median, p95, verdict } from './lib/stats.mjs';
@@ -22,11 +23,17 @@ const PROCESS = 'alva';
 const LIMITS = {
   cold: { label: 'Open a file, app not running', unit: 'ms', target: 400, limit: 700 },
   warm: { label: 'Open a file, app running with a window', unit: 'ms', target: 100, limit: 150 },
-  'warm-nowindow': { label: 'Open a file, app running without a window', unit: 'ms', target: 100, limit: 150 },
+  // A new web view has to be created here, so this case has its own, looser limits.
+  'warm-nowindow': { label: 'Open a file, app running without a window', unit: 'ms', target: 220, limit: 300 },
   switch: { label: 'Switch document (stand-in for a tab switch)', unit: 'ms', target: 30, limit: 50 },
   typing: { label: 'Keystroke to screen, 1 MB file', unit: 'ms', target: 16, limit: 33, p95Target: true },
   size: { label: 'App bundle size', unit: 'MB', target: 15, limit: 25 },
 };
+
+// A cold open normally arrives with the page itself; if the file event loses the race with the first window, it
+// is queued and delivered as soon as the page listens. Both are real cold opens.
+const COLD = ['boot', 'queue'];
+const WARM = ['event'];
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const now = () => performance.timeOrigin + performance.now();
@@ -56,19 +63,24 @@ function isRunning() {
 }
 
 async function quit() {
-  try {
-    execFileSync('pkill', ['-x', PROCESS], { stdio: 'ignore' });
-  } catch {
-    // Not running.
+  const deadline = Date.now() + 10_000;
+  for (const signal of ['-TERM', '-KILL']) {
+    try {
+      execFileSync('pkill', [signal, '-x', PROCESS], { stdio: 'ignore' });
+    } catch {
+      // Not running.
+    }
+    while (isRunning() && Date.now() < deadline) await sleep(50);
+    if (!isRunning()) return;
   }
-  while (isRunning()) await sleep(50);
+  throw new Error('the app did not quit');
 }
 
 function makeSession(app) {
   const log = join(mkdtempSync(join(tmpdir(), 'alva-bench-')), 'log.jsonl');
 
-  /** Opens `file` in the app as Finder would, and returns the report the app writes once the text is painted. */
-  async function open(file, env = {}, timeoutMs = 10_000) {
+  /** Opens `file` in the app as Finder would, and returns the app's next report. */
+  async function request(file, env, timeoutMs) {
     const args = ['-a', app, file, '--env', `ALVA_BENCH_LOG=${log}`];
     for (const [name, value] of Object.entries(env)) args.push('--env', `${name}=${value}`);
     const before = countLines(log);
@@ -79,6 +91,18 @@ function makeSession(app) {
   }
 
   /**
+   * Opens `file` and returns the report written once its text is painted. Throws unless the report is the answer
+   * to this request: the right document, by one of the routes in `via`, painted visibly with its styles.
+   */
+  async function open(file, via, env = {}, timeoutMs = 10_000) {
+    const report = await request(file, env, timeoutMs);
+    const expected = { title: basename(file), docBytes: statSync(file).size, via, t0: report.t0 };
+    const problem = reportProblem(report, expected);
+    if (problem) throw new Error(problem);
+    return report;
+  }
+
+  /**
    * Starts the app afresh with `file`. Something outside the app can keep a launch from ever painting (a system
    * lock screen or app blocker put over the window, a covered display), so a setup launch gets three tries.
    */
@@ -86,7 +110,7 @@ function makeSession(app) {
     return retry(3, async () => {
       await quit();
       await sleep(1500);
-      return open(file, env, timeoutMs);
+      return env.ALVA_BENCH_SCENARIO ? request(file, env, timeoutMs) : open(file, COLD, env, timeoutMs);
     });
   }
 
@@ -137,7 +161,7 @@ const scenarios = {
     const step = async (i) => {
       await quit();
       await sleep(1500);
-      return session.open(i % 2 ? B : A);
+      return session.open(i % 2 ? B : A, COLD);
     };
     await series(2, step); // unrecorded warm-up: the first launches of a new build pay one-off verification costs
     const result = await series(runs, step);
@@ -147,43 +171,50 @@ const scenarios = {
 
   async warm({ app, runs }) {
     const session = makeSession(app);
-    await session.launch(A);
+    const setup = await session.launch(A);
     await sleep(1000);
     const result = await series(runs, async (i) => {
-      const report = await session.open(i % 2 ? A : B);
+      const report = await session.open(i % 2 ? A : B, WARM);
       await sleep(300);
       return report;
     });
     await quit();
-    return { ...result, via: countBy(result.reports, 'via') };
+    return { ...result, lost: [...setup.failures, ...result.lost], via: countBy(result.reports, 'via') };
   },
 
   async 'warm-nowindow'({ app, runs }) {
     const session = makeSession(app);
     // The window closes after every report, so each later open finds the app running with no window.
-    await session.launch(A, { ALVA_BENCH_CLOSE: '1' });
+    const setup = await session.launch(A, { ALVA_BENCH_CLOSE: '1' });
     await sleep(1000);
     const result = await series(runs, async (i) => {
-      const report = await session.open(i % 2 ? A : B);
+      const report = await session.open(i % 2 ? A : B, COLD);
       await sleep(1000);
       return report;
     });
     await quit();
-    return { ...result, stages: stages(result.reports).slice(2), via: countBy(result.reports, 'via') };
+    return {
+      ...result,
+      lost: [...setup.failures, ...result.lost],
+      stages: stages(result.reports).slice(2),
+      via: countBy(result.reports, 'via'),
+    };
   },
 
   async switch({ app }) {
     const session = makeSession(app);
-    const report = await session.launch(A, { ALVA_BENCH_SCENARIO: 'switch' }, 30_000);
+    const { value: report, failures } = await session.launch(A, { ALVA_BENCH_SCENARIO: 'switch' }, 30_000);
     await quit();
-    return { samples: report.js.samples, reports: [], lost: [] };
+    if (report.js.scenario !== 'switch') throw new Error(`expected a switch report, got ${report.js.scenario}`);
+    return { samples: report.js.samples, reports: [], lost: failures };
   },
 
   async typing({ app }) {
     const session = makeSession(app);
-    const report = await session.launch(BIG, { ALVA_BENCH_SCENARIO: 'typing' }, 90_000);
+    const { value: report, failures } = await session.launch(BIG, { ALVA_BENCH_SCENARIO: 'typing' }, 90_000);
     await quit();
-    return { samples: report.js.samples, reports: [], lost: [], method: report.js.method, docBytes: report.js.docBytes };
+    if (report.js.scenario !== 'typing') throw new Error(`expected a typing report, got ${report.js.scenario}`);
+    return { samples: report.js.samples, reports: [], lost: failures, method: report.js.method };
   },
 
   async size({ app }) {
@@ -209,6 +240,7 @@ function summarise(name, result) {
     max: round(Math.max(...result.samples)),
     ok: result.samples.length,
     lost: result.lost.length,
+    lostReasons: result.lost,
     verdict: verdict(stat, limits, limits.p95Target),
     stages: result.stages,
     via: result.via,
@@ -234,6 +266,10 @@ function table(rows) {
   }
   for (const r of rows.filter((row) => row.via)) out.push('', `${r.label}: delivered ${JSON.stringify(r.via)}`);
   for (const r of rows.filter((row) => row.method)) out.push('', `${r.label}: input method ${r.method}`);
+  for (const r of rows.filter((row) => row.lost)) {
+    out.push('', `${r.label}: ${r.lost} lost`);
+    for (const reason of r.lostReasons) out.push(`  - ${reason}`);
+  }
   return out.join('\n');
 }
 

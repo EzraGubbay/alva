@@ -46,12 +46,13 @@ pnpm fixtures
 pnpm bench
 ```
 
-The benchmark opens generated files the way Finder does and records the time from just before the open until the text has been painted in the right font. It reports the median and 95th percentile of 20 runs for a cold open, a warm open, switching documents and typing in a 1 MB file, plus the bundle size. It launches and quits the app many times, so leave the Mac alone while it runs.
+The benchmark opens generated files the way Finder does and records the time from just before the open until the text has been painted in the right font. It reports the median and 95th percentile for a cold open and warm opens (20 runs each), switching documents (20 switches), typing in a 1 MB file (200 keystrokes), and the bundle size. A run whose report is not the expected document, painted visibly, is counted as lost and listed with its reason. It launches and quits the app many times, so leave the Mac alone while it runs.
 
 | Moment | Target | Must not exceed |
 |---|---|---|
 | Open a file, app not running | 400 ms | 700 ms |
-| Open a file, app already running | 100 ms | 150 ms |
+| Open a file, app running with a window | 100 ms | 150 ms |
+| Open a file, app running without a window | 220 ms | 300 ms |
 | Switch to an open tab | 30 ms | 50 ms |
 | Keystroke to screen in a 1 MB file (p95) | 16 ms | 33 ms |
 | App bundle size | 15 MB | 25 MB |

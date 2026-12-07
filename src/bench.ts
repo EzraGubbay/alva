@@ -25,7 +25,17 @@ export async function reportOpen(via: Via, start: number, mounted: number, text:
   const fontsReady = epochNow();
   const painted = await afterNextPaint();
   const content = document.querySelector('.cm-content');
+  const scroller = document.querySelector('.cm-scroller');
   await report({
+    // Evidence that the editor's own stylesheet applied: without it the scroller is a plain block that lays out
+    // the whole document and cannot scroll.
+    layout: scroller
+      ? {
+          scroller: getComputedStyle(scroller).display,
+          scrollable: scroller.scrollHeight > scroller.clientHeight,
+          lines: document.querySelectorAll('.cm-line').length,
+        }
+      : null,
     scenario: 'open',
     via,
     navStart: performance.timeOrigin,
