@@ -55,6 +55,16 @@ jobs:
       - name: Build the disk image
         run: pnpm tauri build --target ${{ matrix.target }} --bundles dmg
 
+      # The app inside is signed ad hoc by the build (signingIdentity "-"). The image itself is signed the same
+      # way here, and both signatures are checked, so an unsigned build fails instead of shipping.
+      - name: Sign the disk image ad hoc and verify
+        run: |
+          dmg=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          codesign --force --sign - "$dmg"
+          codesign --verify --verbose "$dmg"
+          codesign --verify --deep --strict --verbose src-tauri/target/${{ matrix.target }}/release/bundle/macos/Alva.app
+          codesign -dv src-tauri/target/${{ matrix.target }}/release/bundle/macos/Alva.app 2>&1 | grep 'Signature=adhoc'
+
       - uses: actions/upload-artifact@v7
         with:
           name: Alva-${{ matrix.target }}
