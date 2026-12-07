@@ -1,0 +1,61 @@
+# Alva
+
+A small, fast, tabbed Markdown viewer and editor for macOS. Double-click a `.md` file and read it or type in it, with math, in a quiet serif page.
+
+The name is the Hebrew עלווה, "foliage": each Markdown file is one leaf, and a window of tabs is the foliage.
+
+## Status
+
+Early. So far Alva opens a Markdown file from Finder into an editor with its fonts and colours, and measures how fast it does so. Tabs, the reading view, rendered math, saving and the rest are on the way.
+
+## Design
+
+- **Shell:** Rust with [Tauri 2](https://tauri.app), which uses the system web view, so there is no bundled browser.
+- **Interface:** TypeScript with no framework.
+- **Editor:** [CodeMirror 6](https://codemirror.net). The document stays plain text, so saving cannot reformat a file.
+
+It only views and edits local Markdown files. It has no accounts, no network features and no AI.
+
+## Build
+
+You need Rust, Node 22 or later, pnpm and Xcode's command line tools.
+
+```sh
+pnpm install
+pnpm tauri build
+```
+
+The app and a disk image appear under `src-tauri/target/release/bundle/`. Builds are not notarised yet, so macOS asks for confirmation the first time one is opened (System Settings → Privacy & Security → Open Anyway).
+
+For development, `pnpm tauri dev` runs the app with live reload.
+
+## Tests
+
+```sh
+pnpm test
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Speed
+
+Speed is a feature, and it is measured against a release build:
+
+```sh
+pnpm tauri build --bundles app
+pnpm fixtures
+pnpm bench
+```
+
+The benchmark opens generated files the way Finder does and records the time from just before the open until the text has been painted in the right font. It reports the median and 95th percentile of 20 runs for a cold open, a warm open, switching documents and typing in a 1 MB file, plus the bundle size. It launches and quits the app many times, so leave the Mac alone while it runs.
+
+| Moment | Target | Must not exceed |
+|---|---|---|
+| Open a file, app not running | 400 ms | 700 ms |
+| Open a file, app already running | 100 ms | 150 ms |
+| Switch to an open tab | 30 ms | 50 ms |
+| Keystroke to screen in a 1 MB file (p95) | 16 ms | 33 ms |
+| App bundle size | 15 MB | 25 MB |
+
+## Licence
+
+[MIT](LICENSE). The bundled fonts are under the SIL Open Font License; see [`public/fonts/LICENSE.txt`](public/fonts/LICENSE.txt).

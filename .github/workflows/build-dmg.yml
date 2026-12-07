@@ -1,0 +1,62 @@
+name: Build dmg
+
+# Every push to main (so every merge) is tested and compiled into a disk image for each Mac architecture.
+# The images are attached to the workflow run as artifacts; publishing a release is a separate, manual step.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-dmg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    name: dmg (${{ matrix.target }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Test the interface
+        run: pnpm test
+
+      # The Rust crate embeds the built interface, so it has to exist before the crate compiles.
+      - name: Build the interface
+        run: pnpm build
+
+      - name: Test the shell
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build the disk image
+        run: pnpm tauri build --target ${{ matrix.target }} --bundles dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Alva-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
