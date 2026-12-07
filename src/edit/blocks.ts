@@ -10,7 +10,7 @@ import { sanitize } from '../render/sanitize';
 import { linePrefix } from './prefix';
 import { TableWidget } from './table-widget';
 import { refresh, revealed } from './reveal';
-import { showFormula } from './widgets';
+import { afterPaint, showFormula } from './widgets';
 
 export type BlockKind = 'math' | 'mermaid' | 'algorithm' | 'html';
 
@@ -46,6 +46,8 @@ async function fill(el: HTMLElement, kind: BlockKind, source: string, done: () =
     return;
   }
   const asked = generation;
+  el.textContent = source;
+  await afterPaint();
   if (kind === 'mermaid') {
     const pre = document.createElement('pre');
     pre.className = 'mermaid';
@@ -54,7 +56,6 @@ async function fill(el: HTMLElement, kind: BlockKind, source: string, done: () =
     await drawDiagrams(el, () => true);
   } else {
     // Quire's own renderer draws algorithms, so they look the same as in the Reading view.
-    el.textContent = source;
     const { renderDocument } = await import('../render/document');
     const rendered = await renderDocument(`\`\`\`algorithm\n${source}\n\`\`\``);
     el.innerHTML = sanitize(rendered.html);

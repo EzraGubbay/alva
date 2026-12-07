@@ -136,6 +136,15 @@ export function forgetFormulas(): void {
   generation++;
 }
 
+/**
+ * Resolves once the frame now being built is on screen. Typesetting and drawing wait for it, so the text of a
+ * document is painted before the work of filling in its formulas, diagrams and tables begins.
+ */
+export const afterPaint = (): Promise<void> =>
+  typeof requestAnimationFrame === 'function'
+    ? new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))
+    : Promise.resolve();
+
 /** Fills `host` with the typeset formula, at once when it is known and when MathJax is done otherwise. */
 export function showFormula(host: HTMLElement, tex: string, display: boolean, done?: () => void): void {
   const key = `${display ? 'd' : 'i'}${tex}`;
@@ -147,7 +156,9 @@ export function showFormula(host: HTMLElement, tex: string, display: boolean, do
   }
   if (!host.firstChild) host.textContent = tex;
   const asked = generation;
-  typesetFormula(tex, display).then(
+  afterPaint()
+    .then(() => typesetFormula(tex, display))
+    .then(
     (node) => {
       if (asked === generation) formulas.set(key, node);
       // The host may have been given another formula since.

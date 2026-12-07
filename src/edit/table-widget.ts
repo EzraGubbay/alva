@@ -3,6 +3,7 @@
 import { type EditorView, WidgetType } from '@codemirror/view';
 import { typeset } from '../math';
 import { sanitize } from '../render/sanitize';
+import { afterPaint } from './widgets';
 import { editTable, escapeCell, parseTable, type Table, type TableEdit } from './table';
 
 // The cells' rendered contents, by the table's source.
@@ -11,6 +12,7 @@ const rendered = new Map<string, string[][]>();
 async function renderCells(source: string): Promise<string[][]> {
   const known = rendered.get(source);
   if (known) return known;
+  await afterPaint();
   const { renderDocument } = await import('../render/document');
   const holder = document.createElement('div');
   holder.innerHTML = sanitize((await renderDocument(source)).html);
