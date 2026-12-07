@@ -18,6 +18,18 @@ describe('content security policy', () => {
     expect(security.dangerousDisableAssetCspModification).toEqual(['style-src']);
   });
 
+  it('lets the renderer run in a worker from the app itself', () => {
+    expect(directive('worker-src')).toBe("worker-src 'self'");
+  });
+
+  it('lets a document show remote images, and nothing else from the network', () => {
+    expect(directive('img-src')).toBe("img-src 'self' data: https: http:");
+    expect(directive('connect-src')).toBe('connect-src ipc: http://ipc.localhost');
+    expect(directive('object-src')).toBe("object-src 'none'");
+    expect(directive('base-uri')).toBe("base-uri 'none'");
+    expect(directive('form-action')).toBe("form-action 'none'");
+  });
+
   it('never allows inline or remote scripts', () => {
     expect(directive('script-src')).toBe("script-src 'self'");
     expect(directive('default-src')).toBe("default-src 'self'");
