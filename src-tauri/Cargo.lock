@@ -37,6 +37,10 @@ name = "alva"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "tauri",

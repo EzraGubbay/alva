@@ -6,8 +6,8 @@ use tauri::{AppHandle, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow, Web
 use crate::open::Boot;
 use crate::settings::ThemeSetting;
 
-/// The script that runs before the page's own: it hands over the first files and fixes the theme, so the first paint
-/// already has the text and the right colours.
+/// The script that runs before the page's own: it hands over the first files and fixes the theme and the line width,
+/// so the first paint already has the text, the right colours and the right line breaks.
 pub fn boot_script(boot: &Boot) -> String {
     // The payload holds only strings and numbers, so serialising cannot fail; fall back to nothing all the same.
     let json = serde_json::to_string(boot)
@@ -20,7 +20,10 @@ pub fn boot_script(boot: &Boot) -> String {
         ThemeSetting::Dark => "'dark'",
         ThemeSetting::System => "matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'",
     };
-    format!("window.__ALVA_BOOT__={json};document.documentElement.dataset.theme={theme};")
+    let width = boot.settings.line_width.name();
+    format!(
+        "window.__ALVA_BOOT__={json};document.documentElement.dataset.width='{width}';document.documentElement.dataset.theme={theme};"
+    )
 }
 
 /// Folio's page colour (`--eg-bg`), for the native window behind the page.
@@ -78,7 +81,7 @@ mod tests {
     use super::*;
     use crate::files::Document;
     use crate::open::OpenPayload;
-    use crate::settings::Settings;
+    use crate::settings::{LineWidth, Settings};
 
     fn boot(text: &str, theme: ThemeSetting) -> Boot {
         Boot {
@@ -110,6 +113,14 @@ mod tests {
         assert!(boot_script(&boot("", ThemeSetting::System)).ends_with("prefers-color-scheme: dark)').matches?'dark':'light';"));
         assert!(boot_script(&boot("", ThemeSetting::Dark)).ends_with("dataset.theme='dark';"));
         assert!(boot_script(&boot("", ThemeSetting::Light)).ends_with("dataset.theme='light';"));
+    }
+
+    #[test]
+    fn boot_script_sets_the_line_width_the_user_chose() {
+        let mut wide = boot("", ThemeSetting::Dark);
+        assert!(boot_script(&wide).contains("dataset.width='standard';"));
+        wide.settings.line_width = LineWidth::Wide;
+        assert!(boot_script(&wide).contains("dataset.width='wide';"));
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod bench;
 mod files;
 mod menu;
 mod open;
+mod pdf;
 mod settings;
 mod window;
 
@@ -21,7 +22,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 use bench::Bench;
 use files::Document;
 use open::{Boot, Inbox, OpenPayload, Route};
-use settings::{Settings, ThemeSetting};
+use settings::{LineWidth, Settings, ThemeSetting};
 
 /// Wall-clock milliseconds since the Unix epoch.
 pub fn now_ms() -> f64 {
@@ -188,6 +189,17 @@ fn set_theme(app: &AppHandle, theme: ThemeSetting) {
     let _ = app.emit("theme", theme);
 }
 
+/// Applies to every window at once, and to every document opened from now on.
+fn set_line_width(app: &AppHandle, width: LineWidth) {
+    let shell = app.state::<Shell>();
+    let mut settings = lock(&shell.settings);
+    settings.line_width = width;
+    let _ = settings.save(&shell.config_dir);
+    refresh_menu(app, &settings);
+    drop(settings);
+    let _ = app.emit("line-width", width);
+}
+
 /// Asks every window to close. Each one checks for unsaved changes first; the app quits when the last has gone.
 fn request_quit(app: &AppHandle) {
     let windows = app.webview_windows();
@@ -216,6 +228,9 @@ fn on_menu(app: &AppHandle, id: &str) {
         "theme-light" => set_theme(app, ThemeSetting::Light),
         "theme-dark" => set_theme(app, ThemeSetting::Dark),
         "theme-system" => set_theme(app, ThemeSetting::System),
+        "width-standard" => set_line_width(app, LineWidth::Standard),
+        "width-wide" => set_line_width(app, LineWidth::Wide),
+        "width-full" => set_line_width(app, LineWidth::Full),
         "quit" => request_quit(app),
         "new-window" => new_window(app, OpenPayload::default()),
         "open" => {
@@ -351,6 +366,25 @@ async fn pick_save_path(app: AppHandle, window: WebviewWindow, suggested: Option
     Some(path.to_string_lossy().into_owned())
 }
 
+/// Asks where the PDF of a document should go, suggesting the document's own name.
+#[tauri::command]
+async fn pick_pdf_path(app: AppHandle, window: WebviewWindow, document: Option<String>) -> Option<String> {
+    let document = PathBuf::from(document.unwrap_or_else(|| "Untitled".into()));
+    let name = document.with_extension("pdf").file_name()?.to_string_lossy().into_owned();
+    let mut dialog = app.dialog().file().add_filter("PDF", &["pdf"]).set_parent(&window).set_file_name(name);
+    if let Some(dir) = document.parent().filter(|dir| dir.is_absolute()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let path = dialog.blocking_save_file()?.into_path().ok()?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+/// Writes the page's print version to a PDF. Async, so the wait is not on the main thread.
+#[tauri::command]
+async fn export_pdf(window: WebviewWindow, path: String) -> Result<(), String> {
+    pdf::export(&window, Path::new(&path)).map_err(|err| format!("Could not export {path}: {err}"))
+}
+
 /// Asks what to do with unsaved changes: `save`, `discard` or `cancel`.
 #[tauri::command]
 async fn confirm_close(app: AppHandle, window: WebviewWindow, name: String) -> &'static str {
@@ -456,6 +490,7 @@ fn set_text_scale(shell: State<'_, Shell>, scale: f64) -> f64 {
 }
 
 fn window_gone(app: &AppHandle, label: &str) {
+    pdf::window_closed(label);
     let shell = app.state::<Shell>();
     lock(&shell.inboxes).remove(label);
     lock(&shell.focus).retain(|known| known != label);
@@ -481,6 +516,8 @@ pub fn run(t_main: f64) {
             read_document,
             save_document,
             pick_save_path,
+            pick_pdf_path,
+            export_pdf,
             confirm_close,
             close_window,
             cancel_quit,

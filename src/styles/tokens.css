@@ -49,6 +49,14 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* View → Line Width. */
+.folio[data-width="wide"] {
+  --folio-measure: 100ch;
+}
+.folio[data-width="full"] {
+  --folio-measure: none;
+}
+
 .folio[data-theme="dark"], [data-register="folio"][data-theme="dark"] {
   --eg-bg: #1c1915;
   --eg-surface: #221e19;

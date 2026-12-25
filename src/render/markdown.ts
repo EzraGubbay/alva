@@ -179,6 +179,20 @@ function remarkCallouts() {
   };
 }
 
+const PAGE_BREAK = /^\\(?:newpage|pagebreak|clearpage)$/;
+
+/** Alva: LaTeX's `\newpage` as a paragraph of its own is a page break when exported, as it is in pandoc. */
+function remarkPageBreaks() {
+  return (tree: Root) => {
+    visit(tree, 'paragraph', (node: Paragraph) => {
+      const only = node.children.length === 1 ? node.children[0] : undefined;
+      if (only?.type !== 'text' || !PAGE_BREAK.test(only.value.trim())) return;
+      node.data = { hName: 'div', hProperties: { className: ['page-break'] } };
+      node.children = [];
+    });
+  };
+}
+
 /** remark-math emits `<code class="language-math math-inline">` and `<pre><code class="language-math math-display">`;
  *  turn them into span/div with MathJax delimiters so the browser typesets them. */
 function rehypeMathDelimiters() {
@@ -362,6 +376,7 @@ const processor = unified()
   .use(remarkGfm)
   .use(remarkMath)
   .use(remarkCallouts)
+  .use(remarkPageBreaks)
   .use(remarkWikiLinks)
   // A typed newline is a rendered newline (no two-space or blank-line dance), as in Obsidian's default.
   .use(remarkBreaks)

@@ -26,11 +26,33 @@ pub enum ThemeSetting {
     Dark,
 }
 
+/// How wide the lines of a document may get. The widths themselves are in `tokens.css`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineWidth {
+    #[default]
+    Standard,
+    Wide,
+    Full,
+}
+
+impl LineWidth {
+    /// The page's name for it, in `data-width`.
+    pub fn name(self) -> &'static str {
+        match self {
+            LineWidth::Standard => "standard",
+            LineWidth::Wide => "wide",
+            LineWidth::Full => "full",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: ThemeSetting,
     pub text_scale: f64,
+    pub line_width: LineWidth,
     /// Recently opened files, newest first.
     pub recent: Vec<String>,
     /// The files that were open in tabs, to open again at the next start.
@@ -41,7 +63,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeSetting::System, text_scale: 1.0, recent: Vec::new(), session: Vec::new(), session_active: None }
+        Self {
+            theme: ThemeSetting::System,
+            text_scale: 1.0,
+            line_width: LineWidth::Standard,
+            recent: Vec::new(),
+            session: Vec::new(),
+            session_active: None,
+        }
     }
 }
 
@@ -116,6 +145,8 @@ mod tests {
         fs::write(dir.join(SETTINGS_FILE), r#"{"theme":"dark","textScale":9}"#).unwrap();
         let loaded = Settings::load(&dir);
         assert_eq!((loaded.theme, loaded.text_scale), (ThemeSetting::Dark, 1.6));
+        // A file from before the setting existed.
+        assert_eq!(loaded.line_width, LineWidth::Standard);
     }
 
     #[test]
@@ -124,6 +155,7 @@ mod tests {
         let mut settings = Settings {
             theme: ThemeSetting::Light,
             text_scale: 1.25,
+            line_width: LineWidth::Wide,
             session: vec![String::from("/a.md")],
             session_active: Some(String::from("/a.md")),
             ..Settings::default()

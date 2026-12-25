@@ -49,6 +49,18 @@ function load(): Promise<MathJaxApi> {
   return loading;
 }
 
+let last: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs MathJax work one piece at a time. A piece can stop halfway to load an extension (`\cancel`), and another one
+ * running meanwhile would find that command undefined.
+ */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = last.then(work);
+  last = mine.catch(() => {});
+  return mine;
+}
+
 /** Sets the user's macros. They take effect the next time a document is typeset. */
 export function setMacros(tex: string): void {
   macroBlock = macroDefinitions(tex).block;
@@ -59,7 +71,9 @@ export function setMacros(tex: string): void {
  * Typesets the math under `root`. A TeX error is shown where it is and the rest is typeset as usual. `current`
  * turns false when the content has been replaced since, and the work is dropped.
  */
-export async function typeset(root: HTMLElement, current: () => boolean): Promise<void> {
+export const typeset = (root: HTMLElement, current: () => boolean): Promise<void> => inTurn(() => typesetNow(root, current));
+
+async function typesetNow(root: HTMLElement, current: () => boolean): Promise<void> {
   const mathjax = await load();
   if (!current()) return;
   if (!macrosApplied) {
@@ -75,7 +89,9 @@ export async function typeset(root: HTMLElement, current: () => boolean): Promis
 }
 
 /** Typesets one formula on its own, for a preview. */
-export async function typesetFormula(tex: string, display: boolean): Promise<HTMLElement> {
+export const typesetFormula = (tex: string, display: boolean): Promise<HTMLElement> => inTurn(() => formulaNow(tex, display));
+
+async function formulaNow(tex: string, display: boolean): Promise<HTMLElement> {
   const mathjax = await load();
   if (!macrosApplied) {
     macrosApplied = true;

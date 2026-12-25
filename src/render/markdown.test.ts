@@ -24,6 +24,17 @@ describe('renderMarkdown', () => {
   });
 });
 
+describe('page breaks', () => {
+  it('turns \\newpage on its own into a break, and leaves it alone in text and code', async () => {
+    for (const name of ['newpage', 'pagebreak', 'clearpage']) {
+      expect(await renderMarkdown(`a\n\n\\${name}\n\n# b`)).toContain('<div class="page-break"></div>');
+    }
+    expect(await renderMarkdown('use \\newpage here')).not.toContain('page-break');
+    expect(await renderMarkdown('`\\newpage`')).not.toContain('page-break');
+    expect(await renderMarkdown('```\n\\newpage\n```')).not.toContain('page-break');
+  });
+});
+
 describe('normalizeMathDelimiters', () => {
   it('converts LaTeX delimiters outside code, leaving code spans alone', () => {
     const out = normalizeMathDelimiters('a \\(x^2\\) b\n\\[\\int f\\]\n`\\(keep\\)`');

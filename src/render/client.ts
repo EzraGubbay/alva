@@ -12,16 +12,22 @@ export interface RenderPort {
 
 export interface Renderer {
   /**
-   * Renders a document off the main thread. Resolves with null when a newer request has been made since: the
-   * caller keeps what is on screen. Text that was rendered recently resolves at once.
+   * Renders a document off the main thread. Resolves with null when a newer screen request has been made since:
+   * the caller keeps what is on screen. With `keep`, always resolves with the rendered document. Text that was
+   * rendered recently resolves at once.
    */
   render(md: string): Promise<Rendered | null>;
+  render(md: string, options: { keep: true }): Promise<Rendered>;
 }
 
 export function createRenderer(openPort: () => RenderPort, remembered = 8): Renderer {
   let port: RenderPort | null = null;
-  let lastId = 0;
-  const waiting = new Map<number, { md: string; resolve: (r: Rendered | null) => void; reject: (e: Error) => void }>();
+  let nextId = 0;
+  let lastScreenId = 0;
+  const waiting = new Map<
+    number,
+    { md: string; keep: boolean; resolve: (r: Rendered | null) => void; reject: (e: Error) => void }
+  >();
   // Insertion order is age: the first key is the oldest.
   const cache = new Map<string, Rendered>();
 
@@ -37,34 +43,38 @@ export function createRenderer(openPort: () => RenderPort, remembered = 8): Rend
     waiting.delete(msg.id);
     if ('error' in msg) return request.reject(new Error(msg.error));
     remember(request.md, msg.rendered);
-    request.resolve(msg.id === lastId ? msg.rendered : null);
+    request.resolve(request.keep || msg.id === lastScreenId ? msg.rendered : null);
   }
 
-  return {
-    render(md) {
-      const id = ++lastId;
-      const known = cache.get(md);
-      if (known) {
-        remember(md, known);
-        return Promise.resolve(known);
-      }
-      if (!port) {
-        port = openPort();
-        port.onResult(settle);
-        port.onFailure?.((reason) => {
-          for (const [id, request] of waiting) {
-            waiting.delete(id);
-            request.reject(new Error(reason));
-          }
-          port = null;
-        });
-      }
-      return new Promise((resolve, reject) => {
-        waiting.set(id, { md, resolve, reject });
-        port?.post({ id, md });
+  function render(md: string): Promise<Rendered | null>;
+  function render(md: string, options: { keep: true }): Promise<Rendered>;
+  function render(md: string, options?: { keep?: boolean }): Promise<Rendered | null> {
+    const keep = options?.keep === true;
+    const id = ++nextId;
+    if (!keep) lastScreenId = id;
+    const known = cache.get(md);
+    if (known) {
+      remember(md, known);
+      return Promise.resolve(known);
+    }
+    if (!port) {
+      port = openPort();
+      port.onResult(settle);
+      port.onFailure?.((reason) => {
+        for (const [id, request] of waiting) {
+          waiting.delete(id);
+          request.reject(new Error(reason));
+        }
+        port = null;
       });
-    },
-  };
+    }
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { md, keep, resolve, reject });
+      port?.post({ id, md });
+    });
+  }
+
+  return { render };
 }
 
 /** The app's renderer. The worker starts on the first document that needs rendering. */

@@ -44,6 +44,24 @@ describe('createRenderer', () => {
     expect((await second)?.html).toBe('<p>two</p>');
   });
 
+  it('completes a kept request without cancelling or being cancelled by screen renders', async () => {
+    const port = fakePort();
+    const renderer = createRenderer(port.factory);
+    const screen = renderer.render('screen');
+    const exported = renderer.render('export', { keep: true });
+    port.answer(1, '<p>export</p>');
+    port.answer(0, '<p>screen</p>');
+    expect((await exported).html).toBe('<p>export</p>');
+    expect((await screen)?.html).toBe('<p>screen</p>');
+
+    const exported2 = renderer.render('export-2', { keep: true });
+    const newerScreen = renderer.render('screen-2');
+    port.answer(3, '<p>screen-2</p>');
+    port.answer(2, '<p>export-2</p>');
+    expect((await newerScreen)?.html).toBe('<p>screen-2</p>');
+    expect((await exported2).html).toBe('<p>export-2</p>');
+  });
+
   it('answers the same text again without asking the worker', async () => {
     const port = fakePort();
     const renderer = createRenderer(port.factory);

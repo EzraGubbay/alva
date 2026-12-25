@@ -14,7 +14,9 @@ Alva opens Markdown files from Finder, the Dock, drag and drop or `⌘O` as tabs
 
 It renders math (MathJax, with your own macros under Format → Math Macros…), Mermaid diagrams, callouts, algorithm blocks, highlighted code, task lists, tables, front matter, `==highlight==` and `[[wiki links]]`. Typing `\` in a formula suggests TeX names. Find and replace is `⌘F` and `⌥⌘F`.
 
-Saving (`⌘S`) never changes what you did not edit: line endings, a byte-order mark and the final newline stay as they were. A file that changes on disk reloads in place. Light and dark themes follow the system or the Theme menu.
+Saving (`⌘S`) never changes what you did not edit: line endings, a byte-order mark and the final newline stay as they were. A file that changes on disk reloads in place. Light and dark themes follow the system or the Theme menu. View → Line Width sets how wide lines get in the Edit and Reading views (Standard, Wide or Full Window), for every document.
+
+**File → Export as PDF…** (`⇧⌘P`) writes the document as the Reading view shows it, without its front matter, always in light colours and on your Mac's default paper size. `\newpage` (or `\pagebreak`, `\clearpage`) in a paragraph of its own starts a new page, as it does in pandoc.
 
 ### Shortcuts
 

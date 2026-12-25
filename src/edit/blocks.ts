@@ -53,14 +53,14 @@ async function fill(el: HTMLElement, kind: BlockKind, source: string, done: () =
     pre.className = 'mermaid';
     pre.textContent = source;
     el.replaceChildren(pre);
-    await drawDiagrams(el, () => true);
+    await drawDiagrams(el, () => asked === generation);
   } else {
     // Quire's own renderer draws algorithms, so they look the same as in the Reading view.
     const { renderDocument } = await import('../render/document');
     const rendered = await renderDocument(`\`\`\`algorithm\n${source}\n\`\`\``);
     el.innerHTML = sanitize(rendered.html);
     // Math inside an algorithm stays as TeX in the markup, so the document's own math flag misses it.
-    if (rendered.hasMath || /\$|\\\(/.test(source)) await typeset(el, () => true);
+    if (rendered.hasMath || /\$|\\\(/.test(source)) await typeset(el, () => asked === generation);
   }
   if (asked === generation) remember(key, el.innerHTML);
   done();

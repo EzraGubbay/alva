@@ -4,7 +4,7 @@
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Wry};
 
-use crate::settings::{Settings, ThemeSetting};
+use crate::settings::{LineWidth, Settings, ThemeSetting};
 
 pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, text: &str, keys: Option<&str>| {
@@ -16,6 +16,10 @@ pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
     };
     let theme = |id: &str, text: &str, setting: ThemeSetting| {
         CheckMenuItemBuilder::with_id(id, text).checked(settings.theme == setting).build(app)
+    };
+
+    let width = |id: &str, text: &str, setting: LineWidth| {
+        CheckMenuItemBuilder::with_id(id, text).checked(settings.line_width == setting).build(app)
     };
 
     let app_menu = SubmenuBuilder::new(app, "Alva")
@@ -47,6 +51,7 @@ pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&item("save", "Save", Some("Cmd+S"))?)
         .item(&item("save-as", "Save As…", Some("Cmd+Shift+S"))?)
+        .item(&item("export-pdf", "Export as PDF…", Some("Cmd+Shift+P"))?)
         .separator()
         .item(&item("close-tab", "Close Tab", Some("Cmd+W"))?)
         .item(&item("close-window", "Close Window", Some("Cmd+Shift+W"))?)
@@ -109,6 +114,11 @@ pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
         .item(&item("macros", "Math Macros…", None)?)
         .build()?;
 
+    let line_width = SubmenuBuilder::new(app, "Line Width")
+        .item(&width("width-standard", "Standard", LineWidth::Standard)?)
+        .item(&width("width-wide", "Wide", LineWidth::Wide)?)
+        .item(&width("width-full", "Full Window", LineWidth::Full)?)
+        .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("view-edit", "Edit", None)?)
         .item(&item("view-reading", "Reading", Some("Ctrl+Cmd+R"))?)
@@ -117,6 +127,7 @@ pub fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Menu<Wry>> {
         .item(&item("text-bigger", "Bigger Text", Some("Ctrl+Cmd+="))?)
         .item(&item("text-smaller", "Smaller Text", Some("Ctrl+Cmd+-"))?)
         .item(&item("text-reset", "Actual Size", Some("Ctrl+Cmd+0"))?)
+        .item(&line_width)
         .separator()
         .item(&PredefinedMenuItem::fullscreen(app, None)?)
         .build()?;

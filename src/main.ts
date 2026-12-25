@@ -10,6 +10,7 @@ import { syntaxTree } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { format } from './edit/commands';
 import { refresh } from './edit/reveal';
+import { withPrintVersion } from './export';
 import { forgetBlocks } from './edit/blocks';
 import { forgetFormulas } from './edit/widgets';
 import { createEditor, createState, editorEvents, setEditorMode, syncFocus } from './editor';
@@ -73,6 +74,8 @@ let tabs: Tab[] = [];
 let active: Tab | null = null;
 let nextId = 1;
 let message = '';
+let status = '';
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
 let textScale = 1;
 
 const editor = createEditor(editorHost);
@@ -157,6 +160,8 @@ function renderNotice() {
       message = '';
       renderNotice();
     });
+  } else if (status) {
+    say(status);
   } else if (tab?.readOnly) {
     say('This file is not UTF-8 text. It can be read here, and saved only as a new file.');
   }
@@ -166,6 +171,22 @@ function renderNotice() {
 function tellUser(text: string) {
   message = text;
   renderNotice();
+}
+
+function showStatus(text: string, durationMs = 0) {
+  if (statusTimer !== null) {
+    clearTimeout(statusTimer);
+    statusTimer = null;
+  }
+  status = text;
+  renderNotice();
+  if (durationMs > 0) {
+    statusTimer = setTimeout(() => {
+      statusTimer = null;
+      status = '';
+      renderNotice();
+    }, durationMs);
+  }
 }
 
 /** Tells Rust which files are open and which is showing: it watches them, and opens them again next time. */
@@ -277,6 +298,17 @@ function changeTextScale(scale: number) {
   void call('set_text_scale', { scale: textScale }).catch(() => {});
 }
 
+/** Follows View → Line Width. What is at the top of the Reading view stays there; the editor sees to that itself. */
+function setLineWidth(width: string) {
+  const blocks = readingHost.hidden ? [] : [...(readingHost.querySelector('.reading-body')?.children ?? [])];
+  const edge = readingHost.getBoundingClientRect().top;
+  const first = blocks.find((el) => el.getBoundingClientRect().bottom > edge);
+  const before = first?.getBoundingClientRect().top ?? 0;
+  document.documentElement.dataset.width = width;
+  if (first) readingHost.scrollTop += first.getBoundingClientRect().top - before;
+  editor.requestMeasure();
+}
+
 /** Shows files Rust has read: each in its own tab, or in the tab that already has it. The last one gets focus. */
 async function openFiles(payload: OpenPayload): Promise<void> {
   if (payload.errors.length > 0) tellUser(payload.errors.join(' '));
@@ -376,6 +408,30 @@ async function save(tab: Tab, saveAs = false): Promise<boolean> {
   return true;
 }
 
+let exporting = false;
+
+/** Writes a tab to a PDF as it is now, saved or not. */
+async function exportPdf(tab: Tab, to?: string): Promise<void> {
+  if (exporting) return;
+  exporting = true;
+  try {
+    settle();
+    const path = to ?? (await call<string | null>('pick_pdf_path', { document: tab.path }));
+    if (!path) return;
+    message = '';
+    showStatus('Exporting…');
+    await new Promise((done) => setTimeout(done, 0));
+    const images = (root: HTMLElement) => loadImages(root, null, () => true, tab.path);
+    await withPrintVersion(textOf(tab), images, () => call('export_pdf', { path }));
+    showStatus('Exported', 2500);
+  } catch (err) {
+    showStatus('');
+    tellUser(err instanceof Error ? err.message : String(err));
+  } finally {
+    exporting = false;
+  }
+}
+
 /** Asks about unsaved changes. Resolves false when the tab must stay open. */
 async function mayClose(tab: Tab): Promise<boolean> {
   settle();
@@ -465,8 +521,12 @@ function scrollToHeading(id: string) {
 }
 
 /** Local images are read through Rust, which serves image files only; the page has no other way to the disk. */
-async function loadImages(root: HTMLElement, _rendered: unknown, current: () => boolean): Promise<void> {
-  const document_ = active?.path;
+async function loadImages(
+  root: HTMLElement,
+  _rendered: unknown,
+  current: () => boolean,
+  document_ = active?.path,
+): Promise<void> {
   if (!document_) return;
   const local = [...root.querySelectorAll('img')].filter((img) => {
     const src = img.getAttribute('src') ?? '';
@@ -516,6 +576,7 @@ function onMenu(id: string) {
   if (id.startsWith('fmt-') || id.startsWith('label-')) return void (editing && !tab.readOnly && format(editor, id));
   if (id === 'save') void save(tab);
   else if (id === 'save-as') void save(tab, true);
+  else if (id === 'export-pdf') void exportPdf(tab);
   else if (id === 'close-tab') void closeTab(tab);
   else if (id === 'view-edit') void setMode('edit');
   // Each view's shortcut toggles it: pressing it again goes back to Edit.
@@ -598,9 +659,11 @@ async function probeStep(name: string): Promise<void> {
   }
   else if (verb === 'theme') theme.set(arg as ThemeSetting);
   else if (verb === 'scale') setTextScale(Number(arg));
+  else if (verb === 'width') setLineWidth(arg);
   else if (verb === 'tab') await activate(tabs[Number(arg) - 1] ?? null);
   else if (verb === 'type') editor.dispatch({ ...editor.state.replaceSelection(decodeURIComponent(arg)), userEvent: 'input.type' });
   else if (verb === 'save' && active) await save(active);
+  else if (verb === 'pdf' && active) await exportPdf(active, decodeURIComponent(arg));
   else if (verb === 'menu') onMenu(arg);
   else if (verb === 'click' || verb === 'rightclick') {
     // A stand-in for the mouse: `click:<selector>` or `click:<selector>@<n>` for the n-th match.
@@ -642,6 +705,7 @@ if (inTauri) {
   await listen<unknown>('open-files', (event) => receive(readPayload(event.payload), 'event', epochNow()));
   await listen<{ id: string }>('menu', (event) => onMenu(event.payload.id));
   await listen<ThemeSetting>('theme', (event) => theme.set(event.payload));
+  await listen<string>('line-width', (event) => setLineWidth(event.payload));
   await listen<{ quit: boolean }>('close-requested', (event) => void closeWindow(event.payload.quit));
   await listen<{ path: string }>('file-changed', (event) => {
     const tab = tabs.find((other) => other.path === event.payload.path);
